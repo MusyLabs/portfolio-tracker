@@ -206,7 +206,10 @@ fun RangeChips(
                     .padding(horizontal = 4.dp, vertical = 10.dp)
                     .drawBehind {
                         if (isSelected) {
-                            val y = size.height - with(density) { 4.dp.toPx() }
+                            // drawBehind here wraps only the text layout (it sits
+                            // inside the padding), so size.height - 4.dp landed on
+                            // the glyphs themselves. Draw below the text instead.
+                            val y = size.height + with(density) { 6.dp.toPx() }
                             drawLine(
                                 color = ZenText,
                                 start = Offset(0f, y),

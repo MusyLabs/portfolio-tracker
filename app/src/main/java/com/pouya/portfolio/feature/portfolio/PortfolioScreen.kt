@@ -147,7 +147,6 @@ fun PortfolioScreen(
                             scrubValue = scrubValue,
                             base = ui.base,
                             pnlBase = ui.pnlBase,
-                            hasPricedValue = ui.hasPricedValue,
                             lang = ui.lang,
                         )
                     }
@@ -248,7 +247,6 @@ private fun HeroBlock(
     scrubValue: Double?,
     base: String,
     pnlBase: Double?,
-    hasPricedValue: Boolean,
     lang: Lang,
 ) {
     val fa = lang == Lang.FA
@@ -287,16 +285,6 @@ private fun HeroBlock(
                     maxLines = 1,
                 )
             }
-        }
-        if (!hasPricedValue) {
-            Text(
-                text = Strings.s(Strings.EMPTY_PORTFOLIO_HINT, lang),
-                style = TextStyle(fontSize = 12.sp, color = ZenFaint),
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 6.dp),
-            )
         }
     }
 }
