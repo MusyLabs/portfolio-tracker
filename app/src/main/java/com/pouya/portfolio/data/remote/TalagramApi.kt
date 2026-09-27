@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Talagram (talagram.org) price archive — TradingView-style symbol endpoint,
- * no key. Reachable from outside Iran (verified live 2026-09-28 from the
+ * no key. Reachable from outside Iran (verified live 2026-09-27 from the
  * build VM, where tgju/tsetmc/codal are all DNS-sinkholed) — this is the
  * worldwide source for the Kahroba gold ETF (TSETMC stays the Iran-only
  * intraday primary, same split as ayar).
@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
  * Response: {"bars":[{"timestamp":"1789344000","open":223480,"high":224000,
  * "low":219723,"close":219950}, ...]} — timestamps are SECONDS, fund prices
  * are RIAL (same scale as TSETMC: kahroba ≈ 230,000 ≈ 23,000 toman, verified
- * 2026-09-28); callers divide by [TgjuHistory.RIALS_PER_TOMAN].
+ * 2026-09-27); callers divide by [TgjuHistory.RIALS_PER_TOMAN].
  */
 interface TalagramApi {
 
@@ -67,7 +67,7 @@ interface TalagramApi {
  * Pure-Kotlin parsing of the talagram symbol-archives payload — no
  * Moshi/Android dependency, so it runs in plain JVM unit tests.
  *
- * Wire shape (verified live 2026-09-28):
+ * Wire shape (verified live 2026-09-27):
  * `{"bars":[{"timestamp":"1789344000","low":219723,"high":224000,
  * "open":223480,"close":219950}, ...], "noData":false}`
  * The timestamp is sometimes a quoted string, sometimes a number; the same

@@ -41,7 +41,7 @@ interface TseApi {
 
         /**
          * Kahroba gold ETF (صندوق طلای کهربا کاریزما). Cross-checked
-         * 2026-09-28 against the app's AYAR_INS_CODE via the public
+         * 2026-09-27 against the app's AYAR_INS_CODE via the public
          * tsetmc-gold-arbitrage fund table (its عیار code matches ours).
          */
         const val KAHROBA_INS_CODE = "25559236668122210"

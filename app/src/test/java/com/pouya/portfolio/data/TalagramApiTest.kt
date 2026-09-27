@@ -8,7 +8,7 @@ import org.junit.Test
 
 /**
  * Byte-exact shape of a live talagram.org symbol-archives response
- * (trimmed from the verified 2026-09-28 fetch, ticker=kahroba). Timestamps
+ * (trimmed from the verified 2026-09-27 fetch, ticker=kahroba). Timestamps
  * are SECONDS and arrive as quoted strings; fund prices are RIAL.
  */
 private const val TALAGRAM_KAHROBA = """

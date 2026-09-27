@@ -6,6 +6,7 @@ import com.pouya.portfolio.data.remote.BrsPrices
 import com.pouya.portfolio.data.remote.CoinGeckoRangeApi
 import com.pouya.portfolio.data.remote.FrankfurterApi
 import com.pouya.portfolio.data.remote.TalagramApi
+import com.pouya.portfolio.data.remote.TgjuHistoryApi
 import com.pouya.portfolio.data.remote.TseApi
 import com.pouya.portfolio.data.remote.YahooApi
 import com.pouya.portfolio.data.remote.YahooChart
@@ -386,6 +387,12 @@ class TseParsingTest {
     @Test
     fun `kahroba ins code constant matches the fund table`() {
         assertEquals("25559236668122210", TseApi.KAHROBA_INS_CODE)
+    }
+
+    @Test
+    fun `kahroba tgju slugs mirror the ayar pair`() {
+        assertEquals("ime_fund_kahroba", TgjuHistoryApi.SLUG_KAHROBA)
+        assertEquals("gc12", TgjuHistoryApi.SLUG_KAHROBA_LEGACY)
     }
 
     @Test

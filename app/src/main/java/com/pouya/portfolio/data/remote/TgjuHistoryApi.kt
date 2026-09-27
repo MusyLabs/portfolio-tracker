@@ -78,6 +78,16 @@ interface TgjuHistoryApi {
         const val SLUG_AYAR = "ime_fund_ayar"
         const val SLUG_AYAR_LEGACY = "gc3"
 
+        /**
+         * Kahroba gold ETF feed. Profile page tgju.org/profile/ime_fund_kahroba
+         * confirmed live 2026-09-27 (price 231,924 rial = talagram close the
+         * same day); gc12 is the legacy profile slug, mirroring the
+         * ayar/gc3 pair. Used as the worldwide live-quote fallback between
+         * TSETMC and talagram. History stays on talagram bars.
+         */
+        const val SLUG_KAHROBA = "ime_fund_kahroba"
+        const val SLUG_KAHROBA_LEGACY = "gc12"
+
         const val HEADER_X_REQUESTED_WITH = "XMLHttpRequest"
 
         /** Fixed browser UA — tgju rejects absent/unknown User-Agents. */

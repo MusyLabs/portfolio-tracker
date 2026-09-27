@@ -50,10 +50,11 @@ private data class CoinRef(
  *   TSETMC close can carry no change). Bulk is the last free resort and
  *   only overlays null/zero pct (see overlayPct) — never a live price.
  * - Kahroba (TSE gold ETF): same TSETMC path as ayar — Iran-only,
- *   best-effort. Worldwide fallback is talagram.org symbol-archives
- *   (ticker=kahroba, daily bars — verified reachable 2026-09-28 where
- *   tgju/tsetmc are DNS-sinkholed): latest close + change vs the previous
- *   close, rial ÷10 → toman.
+ *   best-effort. Worldwide fallback 1 is tgju newest close
+ *   (slug ime_fund_kahroba — profile page confirmed live 2026-09-27),
+ *   fallback 2 is talagram.org symbol-archives (ticker=kahroba, daily bars
+ *   — verified reachable 2026-09-27 where tgju/tsetmc are DNS-sinkholed):
+ *   latest close + change vs the previous close, rial ÷10 → toman.
  * - Oil + US stocks (USD): Yahoo Finance chart via reader proxy.
  *
  * Null return = total failure, callers keep the last cached snapshot (offline
@@ -287,8 +288,32 @@ object RealMarketFetcher {
             // unreachable outside Iran — keep previous cache silently
         }
 
-        // --- Kahroba fallback: talagram.org daily bars (works worldwide —
-        // verified reachable 2026-09-28 where tgju/tsetmc are sinkholed).
+        // --- Kahroba fallback 1: tgju newest close (rial → toman), works
+        // worldwide — same layer ayar has (SLUG_KAHROBA confirmed via the
+        // tgju.org/profile/ime_fund_kahroba page, 2026-09-27). Runs when
+        // kahroba is missing OR its pct is null/zero — the live TSETMC price
+        // is always kept, only the pct is overlaid (see overlayPct).
+        if (!irt.containsKey("kahroba") || irt["kahroba"]?.second?.let { it == 0.0 || !it.isFinite() } != false) {
+            try {
+                val last = TgjuHistory.latestRial(
+                    a.tgju.latest(slug = TgjuHistoryApi.SLUG_KAHROBA).string(),
+                )
+                val rial = last?.first
+                if (last != null && rial != null && rial > 0.0) {
+                    val toman = rial / TgjuHistory.RIALS_PER_TOMAN
+                    if (!irt.containsKey("kahroba")) {
+                        irt["kahroba"] = toman to last.second
+                    } else {
+                        overlayPct(irt, mapOf("kahroba" to (toman to last.second)), listOf("kahroba"))
+                    }
+                }
+            } catch (_: Exception) {
+                // tgju unreachable too — talagram below is the next layer
+            }
+        }
+
+        // --- Kahroba fallback 2: talagram.org daily bars (works worldwide —
+        // verified reachable 2026-09-27 where tgju/tsetmc are sinkholed).
         // Runs when kahroba is missing OR its pct is null/zero (TSETMC answers
         // inside Iran with a live price but a null change) — the live TSETMC
         // price is always kept, only the pct is overlaid (see overlayPct).
