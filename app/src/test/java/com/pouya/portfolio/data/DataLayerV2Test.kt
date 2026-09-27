@@ -5,6 +5,7 @@ import com.pouya.portfolio.data.remote.BrsApi
 import com.pouya.portfolio.data.remote.BrsPrices
 import com.pouya.portfolio.data.remote.CoinGeckoRangeApi
 import com.pouya.portfolio.data.remote.FrankfurterApi
+import com.pouya.portfolio.data.remote.TalagramApi
 import com.pouya.portfolio.data.remote.TseApi
 import com.pouya.portfolio.data.remote.YahooApi
 import com.pouya.portfolio.data.remote.YahooChart
@@ -93,8 +94,7 @@ private class FakeYahoo(
 
 private class FakeTse(
     var online: Boolean = true,
-) : TseApi {
-    override suspend fun closingPriceInfo(insCode: String): ResponseBody {
+) : TseApi {    override suspend fun closingPriceInfo(insCode: String): ResponseBody {
         if (!online) throw IOException("tse down")
         return jsonBody("""{"closingPrice":663587,"priceChangePercent":2.35}""")
     }
@@ -107,6 +107,36 @@ private class FakeTse(
     }
     override suspend fun closingPriceDaily(insCode: String): ResponseBody =
         closingPriceDailyList(insCode)
+}
+
+private class FakeTalagram(
+    var raw: String? = null,
+    var fail: Boolean = false,
+    var lastTicker: String? = null,
+) : TalagramApi {
+    override suspend fun bars(
+        ticker: String,
+        from: Long,
+        to: Long,
+        countBack: Int,
+        firstDataRequest: Boolean,
+    ): ResponseBody {
+        lastTicker = ticker
+        if (fail || raw == null) throw IOException("talagram down")
+        return jsonBody(raw!!)
+    }
+}
+
+/** Three recent daily bars; timestamps are generated relative to now so the
+ *  7-day `recent()` window keeps them. Closes are RIAL like the wire. */
+private fun kahrobaBars(): String {
+    val nowSec = System.currentTimeMillis() / 1000L
+    val day = 86_400L
+    return """{"bars":[
+        {"timestamp":"${nowSec - 2 * day}","open":225810,"high":227588,"low":224896,"close":225570},
+        {"timestamp":"${nowSec - day}","open":229000,"high":229288,"low":226090,"close":227540},
+        {"timestamp":"$nowSec","open":227540,"high":228000,"low":226500,"close":227480}],
+        "noData":false}"""
 }
 
 class BrsPricesTest {
@@ -351,6 +381,50 @@ class TseParsingTest {
     @Test
     fun `ayar ins code constant matches the brief`() {
         assertEquals("34144395039913458", TseApi.AYAR_INS_CODE)
+    }
+
+    @Test
+    fun `kahroba ins code constant matches the fund table`() {
+        assertEquals("25559236668122210", TseApi.KAHROBA_INS_CODE)
+    }
+
+    @Test
+    fun `kahroba history comes from talagram bars when wired`() = runTest {
+        val fake = FakeTalagram(raw = kahrobaBars())
+        val api = RealHistoryApi(
+            binance = FakeBinanceKlines(),
+            gecko = FakeGeckoRange(),
+            frankfurter = FakeFrankfurter(),
+            yahoo = FakeYahoo(),
+            talagram = fake,
+        )
+        val out = api.getDaily("kahroba", 7)
+
+        assertEquals("kahroba", fake.lastTicker)
+        assertEquals(3, out.size)
+        // RIAL ÷10 → toman, ascending by time
+        assertEquals(22_557.0, out[0].second, 1e-9)
+        assertEquals(22_754.0, out[1].second, 1e-9)
+        assertEquals(22_748.0, out[2].second, 1e-9)
+    }
+
+    @Test
+    fun `kahroba history is empty when talagram unwired or down`() = runTest {
+        val unwired = RealHistoryApi(
+            binance = FakeBinanceKlines(),
+            gecko = FakeGeckoRange(),
+            frankfurter = FakeFrankfurter(),
+            yahoo = FakeYahoo(),
+        )
+        val down = RealHistoryApi(
+            binance = FakeBinanceKlines(),
+            gecko = FakeGeckoRange(),
+            frankfurter = FakeFrankfurter(),
+            yahoo = FakeYahoo(),
+            talagram = FakeTalagram(fail = true),
+        )
+        assertTrue(unwired.getDaily("kahroba", 7).isEmpty())
+        assertTrue(down.getDaily("kahroba", 7).isEmpty())
     }
 
     @Test

@@ -259,6 +259,7 @@ class AssetWidgetProvider : AppWidgetProvider() {
             "gold18" -> R.drawable.ic_gold18
             "coin" -> R.drawable.ic_coin
             "ayar" -> R.drawable.ic_ayar
+            "kahroba" -> R.drawable.ic_kahroba
             "brent" -> R.drawable.ic_brent
             "wti" -> R.drawable.ic_wti
             "aapl" -> R.drawable.ic_aapl

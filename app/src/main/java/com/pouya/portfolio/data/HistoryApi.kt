@@ -3,6 +3,8 @@ package com.pouya.portfolio.data
 import com.pouya.portfolio.data.remote.BinanceKlinesApi
 import com.pouya.portfolio.data.remote.CoinGeckoRangeApi
 import com.pouya.portfolio.data.remote.FrankfurterApi
+import com.pouya.portfolio.data.remote.TalagramApi
+import com.pouya.portfolio.data.remote.TalagramBars
 import com.pouya.portfolio.data.remote.TgjuHistory
 import com.pouya.portfolio.data.remote.TgjuHistoryApi
 import com.pouya.portfolio.data.remote.TseApi
@@ -29,6 +31,8 @@ import java.util.concurrent.TimeUnit
  * - ayar          → TGJU merge (gc3 legacy series + ime_fund_ayar) with a
  *                   TSETMC daily-list path (Iran-only) as extra fallback
  *                   when the tgju merge yields nothing
+ * - kahroba       → talagram.org symbol-archives daily bars (works
+ *                   worldwide; TSETMC is Iran-only and unwired here)
  *
  * Total failure returns an empty list (UI shows an empty chart), never throws.
  */
@@ -61,6 +65,7 @@ class RealHistoryApi(
     private val yahoo: YahooApi,
     private val tse: TseApi? = null,
     private val tgju: TgjuHistoryApi? = null,
+    private val talagram: TalagramApi? = null,
     private val disk: HistoryDiskCache? = null,
 ) : HistoryApi {
 
@@ -153,6 +158,7 @@ class RealHistoryApi(
                     "gold18" -> tgjuDaily(TgjuHistoryApi.SLUG_GOLD18, limit)
                     "coin" -> tgjuDaily(TgjuHistoryApi.SLUG_COIN, limit)
                     "ayar" -> ayarDaily(limit)
+                    "kahroba" -> kahrobaDaily(limit)
                     else -> emptyList()
                 }
             } catch (_: Exception) {
@@ -240,6 +246,34 @@ class RealHistoryApi(
         return TseApi.parseDailyList(raw).sortedBy { it.first }.takeLast(days)
     }
 
+    // ---------- kahroba: talagram.org daily bars (works worldwide) ----------
+
+    /**
+     * Kahroba gold ETF history = talagram.org symbol-archives daily bars
+     * (ticker=kahroba, countBack=5000 → the full archive), rial ÷10 → toman.
+     * Cached under its own key like the ayar sub-feeds so a chart open never
+     * re-downloads the whole archive.
+     */
+    private suspend fun kahrobaDaily(days: Int): List<Pair<Long, Double>> {
+        val full = cached("kahroba_full", MAX_DAYS) {
+            val api = talagram ?: return@cached emptyList()
+            val nowSec = System.currentTimeMillis() / 1000L
+            val raw = try {
+                api.bars(
+                    ticker = TalagramApi.TICKER_KAHROBA,
+                    from = 0L,
+                    to = nowSec,
+                    countBack = 5000,
+                ).string()
+            } catch (_: Exception) {
+                return@cached emptyList()
+            }
+            TalagramBars.parseCloses(raw)
+                .map { (ts, rial) -> ts to rial / TgjuHistory.RIALS_PER_TOMAN }
+        }
+        return TgjuHistory.recent(full, days)
+    }
+
     // ---------- fiat: Frankfurter (ECB), EUR base ----------
 
     private suspend fun fiatDaily(assetId: String, days: Int): List<Pair<Long, Double>> {
@@ -318,6 +352,7 @@ class RealHistoryApi(
                 frankfurter = make(FrankfurterApi.BASE_URL, FrankfurterApi::class.java),
                 yahoo = make(YahooApi.BASE_URL, YahooApi::class.java),
                 tgju = TgjuHistoryApi.make(client),
+                talagram = TalagramApi.make(client),
                 disk = ctx?.let { HistoryDiskCache(it) },
             )
         }

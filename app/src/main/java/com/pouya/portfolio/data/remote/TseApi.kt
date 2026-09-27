@@ -39,6 +39,13 @@ interface TseApi {
         const val BASE_URL = "https://cdn.tsetmc.com/"
         const val AYAR_INS_CODE = "34144395039913458"
 
+        /**
+         * Kahroba gold ETF (صندوق طلای کهربا کاریزما). Cross-checked
+         * 2026-09-28 against the app's AYAR_INS_CODE via the public
+         * tsetmc-gold-arbitrage fund table (its عیار code matches ours).
+         */
+        const val KAHROBA_INS_CODE = "25559236668122210"
+
         /** Pure-Kotlin extraction of `closingPrice`/`priceChangePercent` from the raw TSE JSON. */
         fun parseClosingPrice(rawJson: String): Pair<Double, Double?>? {
             val price = IranPrices.parseDouble(capture(rawJson, "closingPrice")) ?: return null

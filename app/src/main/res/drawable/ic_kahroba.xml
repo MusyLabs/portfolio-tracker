@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Offline asset chip: Kahroba gold fund (کهربا = amber). Uniform 40dp circle
+     #2A3344 + amber-diamond glyph, same language as ic_ayar. Tinted ZenMuted
+     at render time like every other asset icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="40dp"
+    android:height="40dp"
+    android:viewportWidth="40"
+    android:viewportHeight="40">
+    <path
+        android:fillColor="#2A3344"
+        android:pathData="M0,20a20,20 0 1,0 40,0a20,20 0 1,0 -40,0z" />
+    <path
+        android:fillColor="#34C77B"
+        android:pathData="M20,11 L29,20 L20,29 L11,20 Z" />
+</vector>

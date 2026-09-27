@@ -17,6 +17,8 @@ import kotlinx.coroutines.withContext
 import com.pouya.portfolio.data.remote.TgjuBulkApi
 import com.pouya.portfolio.data.remote.TgjuHistory
 import com.pouya.portfolio.data.remote.TgjuHistoryApi
+import com.pouya.portfolio.data.remote.TalagramApi
+import com.pouya.portfolio.data.remote.TalagramBars
 import com.pouya.portfolio.data.remote.YahooApi
 import com.pouya.portfolio.data.remote.YahooChart
 import com.squareup.moshi.Moshi
@@ -47,6 +49,11 @@ private data class CoinRef(
  *   best-effort in try/catch, tgju history latest overlays a null pct (the
  *   TSETMC close can carry no change). Bulk is the last free resort and
  *   only overlays null/zero pct (see overlayPct) — never a live price.
+ * - Kahroba (TSE gold ETF): same TSETMC path as ayar — Iran-only,
+ *   best-effort. Worldwide fallback is talagram.org symbol-archives
+ *   (ticker=kahroba, daily bars — verified reachable 2026-09-28 where
+ *   tgju/tsetmc are DNS-sinkholed): latest close + change vs the previous
+ *   close, rial ÷10 → toman.
  * - Oil + US stocks (USD): Yahoo Finance chart via reader proxy.
  *
  * Null return = total failure, callers keep the last cached snapshot (offline
@@ -72,6 +79,7 @@ object RealMarketFetcher {
         val tse: TseApi,
         val yahoo: YahooApi,
         val tgju: TgjuHistoryApi,
+        val talagram: TalagramApi,
     )
 
     @Volatile
@@ -99,6 +107,7 @@ object RealMarketFetcher {
                 make(TseApi.BASE_URL, TseApi::class.java),
                 make(YahooApi.BASE_URL, YahooApi::class.java),
                 TgjuHistoryApi.make(client),
+                TalagramApi.make(client),
             ).also { cached = it }
         }
     }
@@ -265,6 +274,48 @@ object RealMarketFetcher {
                 // tgju unreachable too — cache keeps the last value
             }
         }
+        // --- Kahroba: TSETMC live close (Iran-only, best effort) ---
+        try {
+            val info = a.tse.closingPriceInfo(TseApi.KAHROBA_INS_CODE).string()
+            val p = TseApi.parseClosingPrice(info)
+            if (p != null) {
+                // TSETMC returns RIALS; the app's IRT unit is TOMAN — divide
+                // by 10 exactly like the ayar block above (10x bug fix).
+                irt["kahroba"] = (p.first / TgjuHistory.RIALS_PER_TOMAN) to p.second
+            }
+        } catch (_: Exception) {
+            // unreachable outside Iran — keep previous cache silently
+        }
+
+        // --- Kahroba fallback: talagram.org daily bars (works worldwide —
+        // verified reachable 2026-09-28 where tgju/tsetmc are sinkholed).
+        // Runs when kahroba is missing OR its pct is null/zero (TSETMC answers
+        // inside Iran with a live price but a null change) — the live TSETMC
+        // price is always kept, only the pct is overlaid (see overlayPct).
+        // The change is last-close vs previous-close: a fair 24h proxy for a
+        // fund that only trades during market hours.
+        if (!irt.containsKey("kahroba") || irt["kahroba"]?.second?.let { it == 0.0 || !it.isFinite() } != false) {
+            try {
+                val nowSec = System.currentTimeMillis() / 1000L
+                val raw = a.talagram.bars(
+                    ticker = TalagramApi.TICKER_KAHROBA,
+                    from = nowSec - 30L * 86_400L,
+                    to = nowSec,
+                    countBack = 10,
+                ).string()
+                val last = TalagramBars.latestChange(raw)
+                if (last != null && last.first > 0.0) {
+                    val toman = last.first / TgjuHistory.RIALS_PER_TOMAN
+                    if (!irt.containsKey("kahroba")) {
+                        irt["kahroba"] = toman to last.second
+                    } else {
+                        overlayPct(irt, mapOf("kahroba" to (toman to last.second)), listOf("kahroba"))
+                    }
+                }
+            } catch (_: Exception) {
+                // talagram unreachable too — cache keeps the last value
+            }
+        }
         // --- Bulk snapshot: LAST free resort — ONE call to
         // call{1..4}.tgju.org/ajax.json carries every instrument with no
         // pagination. Fills whatever BrsApi/TSETMC/history missed AND overlays
@@ -331,7 +382,7 @@ object RealMarketFetcher {
             irt.forEach { (id, v) -> ed.putFloat(id, v.first.toFloat()) }
             if (usdIrt > 0.0) ed.putFloat("usd_irt", usdIrt.toFloat())
             ed.apply()
-            listOf("usd", "eur", "gbp", "gold18", "coin", "ayar").forEach { id ->
+            listOf("usd", "eur", "gbp", "gold18", "coin", "ayar", "kahroba").forEach { id ->
                 if (!irt.containsKey(id)) {
                     prefs.getFloat(id, 0f).takeIf { it > 0f }?.let { irt[id] = it.toDouble() to 0.0 }
                 }
@@ -357,16 +408,19 @@ object RealMarketFetcher {
             // pass through the REAL usd 24h pct from the IRT source if it gave one
             val usdPct = irt["usd"]?.second?.takeIf { it.isFinite() } ?: 0.0
             quotes.add(Quote("usd", 1.0, usdPct))
-            for (id in listOf("eur", "gbp", "gold18", "coin", "ayar")) {
+            for (id in listOf("eur", "gbp", "gold18", "coin", "ayar", "kahroba")) {
                 val p = irt[id] ?: continue
                 quotes.add(Quote(id, p.first / usdIrt, p.second ?: 0.0))
             }
         }
 
-        // --- Ayar safety net: even without a usable USD rate, publish its IRT quote ---
-        if (quotes.none { it.id == "ayar" } && irt["ayar"] != null) {
-            val p = irt.getValue("ayar")
-            quotes.add(Quote("ayar", 0.0, p.second ?: 0.0, irtPrice = p.first))
+        // --- Fund safety net: even without a usable USD rate, publish the IRT
+        // quotes for the Iran-priced funds (ayar/kahroba) ---
+        for (fundId in listOf("ayar", "kahroba")) {
+            if (quotes.none { it.id == fundId } && irt[fundId] != null) {
+                val p = irt.getValue(fundId)
+                quotes.add(Quote(fundId, 0.0, p.second ?: 0.0, irtPrice = p.first))
+            }
         }
 
         // --- Oil + US stocks: Yahoo chart meta (live price + 24h change)

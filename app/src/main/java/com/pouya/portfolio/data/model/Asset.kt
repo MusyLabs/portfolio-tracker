@@ -34,7 +34,7 @@ data class CryptoRef(
 
 object DefaultAssets {
 
-    /** Mirror ids of the v2 15-asset list (see core.ui.Assets.all). */
+    /** Mirror ids of the v2 asset list (see core.ui.Assets.all; wti is widget-only). */
     val all: List<Asset> = listOf(
         Asset("btc", "بیت‌کوین", "Bitcoin", AssetType.CRYPTO),
         Asset("eth", "اتریوم", "Ethereum", AssetType.CRYPTO),
@@ -44,6 +44,7 @@ object DefaultAssets {
         Asset("gold18", "طلای ۱۸ عیار", "Gold 18K", AssetType.GOLD),
         Asset("coin", "سکه امامی", "Emami Coin", AssetType.COIN),
         Asset("ayar", "صندوق طلای عیار", "Ayar Gold ETF", AssetType.BOURSE),
+        Asset("kahroba", "صندوق طلای کهربا", "Kahroba Gold ETF", AssetType.BOURSE),
         Asset("brent", "نفت برنت", "Brent Crude", AssetType.COMMODITY),
         Asset("wti", "نفت وست تگزاس", "WTI Crude", AssetType.COMMODITY),
         Asset("aapl", "اپل", "Apple", AssetType.STOCK),
@@ -65,9 +66,10 @@ object DefaultAssets {
 
     val cryptoRefById: Map<String, CryptoRef> = cryptoRefs.associateBy { it.assetId }
 
-    /** TSE insCodes (آیار is the live one; legacy bundled ids keep their codes). */
+    /** TSE insCodes (funds are the live ones; legacy bundled ids keep theirs). */
     val tseInsCode: Map<String, String> = mapOf(
         "ayar" to "34144395039913458",
+        "kahroba" to "25559236668122210",
         "FOOLAD" to "35558997086503430",
         "FAMELI" to "35425587644337450",
         "SHASTA" to "49579002138234774",

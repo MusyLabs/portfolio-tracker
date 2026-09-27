@@ -427,11 +427,11 @@ class TgjuHistoryApiTest {
     @Test
     fun `getDaily returns empty and never throws when tgju fails or unwired`() = runTest {
         val failing = tgjuRealApi(TgjuFakeApi(fail = true))
-        for (id in listOf("usd", "gold18", "coin", "ayar")) {
+        for (id in listOf("usd", "gold18", "coin", "ayar", "kahroba")) {
             assertTrue("id=$id", failing.getDaily(id, 7).isEmpty())
         }
         val unwired = tgjuRealApi(null)
-        for (id in listOf("usd", "gold18", "coin", "ayar")) {
+        for (id in listOf("usd", "gold18", "coin", "ayar", "kahroba")) {
             assertTrue("id=$id", unwired.getDaily(id, 7).isEmpty())
         }
     }

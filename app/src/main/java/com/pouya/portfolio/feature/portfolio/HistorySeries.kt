@@ -11,7 +11,7 @@ import com.pouya.portfolio.core.util.CurrencyConverter
  */
 object HistoryUnits {
     /** Assets whose getDaily() series is TOMAN. Everything else is USD. */
-    val TOMAN = setOf("usd", "gold18", "coin", "ayar")
+    val TOMAN = setOf("usd", "gold18", "coin", "ayar", "kahroba")
 
     fun isToman(assetId: String): Boolean = assetId.lowercase() in TOMAN
 

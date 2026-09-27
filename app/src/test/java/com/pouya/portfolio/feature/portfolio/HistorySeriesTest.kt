@@ -20,7 +20,7 @@ class HistorySeriesTest {
 
     @Test
     fun `unit map covers exactly the tgju assets`() {
-        for (id in listOf("usd", "gold18", "coin", "ayar")) {
+        for (id in listOf("usd", "gold18", "coin", "ayar", "kahroba")) {
             assertTrue(HistoryUnits.isToman(id))
         }
         for (id in listOf("btc", "eth", "eur", "gbp", "brent", "wti", "aapl", "msft", "nvda", "tsla", "amzn")) {

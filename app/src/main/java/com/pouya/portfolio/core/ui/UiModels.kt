@@ -12,7 +12,7 @@ data class UiAsset(
 )
 
 object Assets {
-    /** The v2 asset list — exactly these 14 ids (even grid rows: 7 rows of 2). */
+    /** The v2 asset list — exactly these 15 ids. */
     val all: List<UiAsset> = listOf(
         UiAsset("btc", "BTC", "بیت‌کوین", "Bitcoin", AssetKind.CRYPTO, "btc"),
         UiAsset("eth", "ETH", "اتریوم", "Ethereum", AssetKind.CRYPTO, "eth"),
@@ -22,6 +22,7 @@ object Assets {
         UiAsset("gold18", "G18", "طلای ۱۸ عیار", "Gold 18K", AssetKind.GOLD),
         UiAsset("coin", "COIN", "سکه امامی", "Emami Coin", AssetKind.COIN),
         UiAsset("ayar", "AYAR", "صندوق طلای عیار", "Ayar Gold ETF", AssetKind.BOURSE),
+        UiAsset("kahroba", "KAHROBA", "صندوق طلای کهربا", "Kahroba Gold ETF", AssetKind.BOURSE),
         UiAsset("brent", "BRENT", "نفت برنت", "Brent Crude", AssetKind.COMMODITY),
         UiAsset("aapl", "AAPL", "اپل", "Apple", AssetKind.STOCK),
         UiAsset("msft", "MSFT", "مایکروسافت", "Microsoft", AssetKind.STOCK),

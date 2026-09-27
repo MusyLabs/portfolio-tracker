@@ -31,6 +31,7 @@ fun iconRes(assetId: String): Int? = when (assetId) {
     "gold18" -> R.drawable.ic_gold18
     "coin" -> R.drawable.ic_coin
     "ayar" -> R.drawable.ic_ayar
+    "kahroba" -> R.drawable.ic_kahroba
     "brent" -> R.drawable.ic_brent
     "aapl" -> R.drawable.ic_aapl
     "msft" -> R.drawable.ic_msft
