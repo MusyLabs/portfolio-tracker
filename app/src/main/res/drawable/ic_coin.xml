@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Offline asset chip: Full coin. Uniform 40dp circle on #2A3344, ringed coin (distinct from ingots). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="40dp"
+    android:height="40dp"
+    android:viewportWidth="40"
+    android:viewportHeight="40">
+    <path
+        android:fillColor="#2A3344"
+        android:pathData="M0,20a20,20 0 1,0 40,0a20,20 0 1,0 -40,0z" />
+    <path
+        android:fillColor="#E8B33C"
+        android:pathData="M11,20a9,9 0 1,0 18,0a9,9 0 1,0 -18,0z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#8A6414"
+        android:strokeWidth="1.6"
+        android:pathData="M14,20a6,6 0 1,0 12,0a6,6 0 1,0 -12,0z" />
+    <path
+        android:fillColor="#8A6414"
+        android:pathData="M18.5,20a1.5,1.5 0 1,0 3,0a1.5,1.5 0 1,0 -3,0z" />
+</vector>

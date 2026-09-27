@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Zen multi-asset widget: fixed trio gold18 / ayar / usd (top to bottom),
+  each row = icon + small-caps name + price (tabular) + colored 24h %,
+  separated by hairline dividers. RemoteViews-safe views/attrs only
+  (LinearLayout / FrameLayout / TextView / ImageView + android: attributes).
+  View ids are unchanged from the previous design so the provider binds
+  without structural changes. Latin tabular numerals everywhere
+  (Locale.US in code + tnum here), matching the single-asset widget.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_multi_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_zen_bg"
+    android:orientation="vertical"
+    android:padding="14dp">
+
+    <!-- Row 1: Gold 18K -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/widget_multi_icon_1"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:contentDescription="@string/widget_multi_name_gold18" />
+
+        <TextView
+            android:id="@+id/widget_multi_name_1"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:letterSpacing="0.15"
+            android:maxLines="1"
+            android:textAllCaps="true"
+            android:textColor="#6B6B70"
+            android:textSize="9sp" />
+
+        <TextView
+            android:id="@+id/widget_multi_price_1"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:fontFamily="sans-serif"
+            android:fontFeatureSettings="tnum"
+            android:textColor="#F0F0F2"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/widget_multi_pct_1"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:fontFamily="sans-serif"
+            android:fontFeatureSettings="tnum"
+            android:gravity="end"
+            android:maxLines="1"
+            android:minWidth="44dp"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="4dp"
+        android:background="#12FFFFFF" />
+
+    <!-- Row 2: Ayar Gold ETF -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/widget_multi_icon_2"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:contentDescription="@string/widget_multi_name_ayar" />
+
+        <TextView
+            android:id="@+id/widget_multi_name_2"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:letterSpacing="0.15"
+            android:maxLines="1"
+            android:textAllCaps="true"
+            android:textColor="#6B6B70"
+            android:textSize="9sp" />
+
+        <TextView
+            android:id="@+id/widget_multi_price_2"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:fontFamily="sans-serif"
+            android:fontFeatureSettings="tnum"
+            android:textColor="#F0F0F2"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/widget_multi_pct_2"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:fontFamily="sans-serif"
+            android:fontFeatureSettings="tnum"
+            android:gravity="end"
+            android:maxLines="1"
+            android:minWidth="44dp"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="4dp"
+        android:background="#12FFFFFF" />
+
+    <!-- Row 3: US Dollar -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/widget_multi_icon_3"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:contentDescription="@string/widget_multi_name_usd" />
+
+        <TextView
+            android:id="@+id/widget_multi_name_3"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:letterSpacing="0.15"
+            android:maxLines="1"
+            android:textAllCaps="true"
+            android:textColor="#6B6B70"
+            android:textSize="9sp" />
+
+        <TextView
+            android:id="@+id/widget_multi_price_3"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:fontFamily="sans-serif"
+            android:fontFeatureSettings="tnum"
+            android:textColor="#F0F0F2"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/widget_multi_pct_3"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:fontFamily="sans-serif"
+            android:fontFeatureSettings="tnum"
+            android:gravity="end"
+            android:maxLines="1"
+            android:minWidth="44dp"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+</LinearLayout>

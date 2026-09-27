@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Offline asset chip: Gold 18K. Uniform 40dp circle on #2A3344, stacked ingots (NOT a piggy bank). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="40dp"
+    android:height="40dp"
+    android:viewportWidth="40"
+    android:viewportHeight="40">
+    <path
+        android:fillColor="#2A3344"
+        android:pathData="M0,20a20,20 0 1,0 40,0a20,20 0 1,0 -40,0z" />
+    <path
+        android:fillColor="#D99A26"
+        android:pathData="M11.5,17.5 L15,11.5 H25 L28.5,17.5 Z" />
+    <path
+        android:fillColor="#F5C542"
+        android:pathData="M7,27 L12.5,18.5 H27.5 L33,27 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFE9A8"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:pathData="M16.5,13.5 H23.5" />
+</vector>

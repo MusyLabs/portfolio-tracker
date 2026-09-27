@@ -1,0 +1,469 @@
+package com.pouya.portfolio.data
+
+import android.content.Context
+import com.pouya.portfolio.core.ui.Assets
+import com.pouya.portfolio.core.ui.MarketRegistry
+import com.pouya.portfolio.core.ui.Quote
+import com.pouya.portfolio.core.ui.Snapshot
+import com.pouya.portfolio.data.remote.BinanceApi
+import com.pouya.portfolio.data.remote.BrsApi
+import com.pouya.portfolio.data.remote.BrsPrices
+import com.pouya.portfolio.data.remote.CoinGeckoApi
+import com.pouya.portfolio.data.remote.CoinPaprikaApi
+import com.pouya.portfolio.data.remote.KrakenApi
+import com.pouya.portfolio.data.remote.TseApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.pouya.portfolio.data.remote.TgjuBulkApi
+import com.pouya.portfolio.data.remote.TgjuHistory
+import com.pouya.portfolio.data.remote.TgjuHistoryApi
+import com.pouya.portfolio.data.remote.YahooApi
+import com.pouya.portfolio.data.remote.YahooChart
+import com.squareup.moshi.Moshi
+import okhttp3.OkHttpClient
+import retrofit2.Retrofit
+import retrofit2.converter.moshi.MoshiConverterFactory
+import java.util.concurrent.TimeUnit
+
+private data class CoinRef(
+    val binance: String,
+    val kraken: String?,
+    val gecko: String,
+    val paprika: String,
+)
+
+/**
+ * Production market fetcher wired into [MarketRegistry.fetcher] by
+ * [com.pouya.portfolio.PortfolioApp].
+ *
+ * Quote ids always match [Assets.all] (lowercase: btc, eth, usd, gold18, ...).
+ * - Gold/USD/EUR/GBP (IRT): BrsApi Gold_Currency FIRST — ONE call per refresh,
+ *   key embedded (repo is private), cached + exponential backoff and a hard
+ *   client-side budget of 150 requests / 5 min (well under BrsApi's limit).
+ *   Authoritative for BOTH price and 24h change: the free tgju bulk "dp"
+ *   resets to 0 at midnight while BrsApi still reports the live intraday
+ *   change (verified 2026-09-13: bulk dp=0 vs Brs usd -0.89 / gold18 -1.11).
+ * - Ayar (TSE gold ETF): cdn.tsetmc.com GetClosingPriceInfo — Iran-only,
+ *   best-effort in try/catch, tgju history latest overlays a null pct (the
+ *   TSETMC close can carry no change). Bulk is the last free resort and
+ *   only overlays null/zero pct (see overlayPct) — never a live price.
+ * - Oil + US stocks (USD): Yahoo Finance chart via reader proxy.
+ *
+ * Null return = total failure, callers keep the last cached snapshot (offline
+ * badge). Every success also mirrors into SharedPreferences
+ * "asset_widget_cache" for the widget.
+ */
+object RealMarketFetcher {
+
+    /** Embedded BrsApi key — repo is private, do not log. */
+    private const val BRS_KEY = ""
+
+    private val COINS: Map<String, CoinRef> = mapOf(
+        "btc" to CoinRef("BTCUSDT", "XBTUSD", "bitcoin", "btc-bitcoin"),
+        "eth" to CoinRef("ETHUSDT", "ETHUSD", "ethereum", "eth-ethereum"),
+    )
+
+    private data class Apis(
+        val binance: BinanceApi,
+        val kraken: KrakenApi,
+        val gecko: CoinGeckoApi,
+        val paprika: CoinPaprikaApi,
+        val brs: BrsApi,
+        val tse: TseApi,
+        val yahoo: YahooApi,
+        val tgju: TgjuHistoryApi,
+    )
+
+    @Volatile
+    private var cached: Apis? = null
+
+    private fun apis(): Apis = cached ?: synchronized(this) {
+        cached ?: run {
+            val moshi = Moshi.Builder().build()
+            val client = OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(15, TimeUnit.SECONDS)
+                .build()
+            fun <T> make(base: String, cls: Class<T>): T = Retrofit.Builder()
+                .baseUrl(base)
+                .client(client)
+                .addConverterFactory(MoshiConverterFactory.create(moshi))
+                .build()
+                .create(cls)
+            Apis(
+                make(BinanceApi.BASE_URL, BinanceApi::class.java),
+                make(KrakenApi.BASE_URL, KrakenApi::class.java),
+                make(CoinGeckoApi.BASE_URL, CoinGeckoApi::class.java),
+                make(CoinPaprikaApi.BASE_URL, CoinPaprikaApi::class.java),
+                make(BrsApi.BASE_URL, BrsApi::class.java),
+                make(TseApi.BASE_URL, TseApi::class.java),
+                make(YahooApi.BASE_URL, YahooApi::class.java),
+                TgjuHistoryApi.make(client),
+            ).also { cached = it }
+        }
+    }
+
+    // ---------- BrsApi rate limiting: single call/refresh + cache + backoff ----------
+
+    private const val BRS_MIN_INTERVAL_MS = 1_000L   // one call per refresh cycle max
+    private const val BRS_TTL_MS = 5 * 60_000L       // cache payloads for 5 minutes
+    private const val BRS_MAX_CALLS_PER_WINDOW = 150 // half of BrsApi's documented cap — headroom against IP ban
+    private const val BRS_WINDOW_MS = 5 * 60_000L
+
+    private val brsLock = Any()
+    private var brsLastCall = 0L
+    private var brsFailureCount = 0
+    private var brsNextAttempt = 0L
+    private var brsCachedBody: String? = null
+    private var brsCachedAt = 0L
+    private val brsWindowStamps = ArrayDeque<Long>()
+
+    private fun brsBackoffMs(): Long = when {
+        brsFailureCount <= 1 -> 15_000L
+        brsFailureCount <= 2 -> 60_000L
+        brsFailureCount <= 3 -> 300_000L
+        else -> 900_000L
+    }
+
+    /**
+     * Returns the last Gold_Currency payload (cache-first). A network call is
+     * made only when the cache is older than [BRS_TTL_MS] AND the backoff
+     * window has passed AND the 300-per-5-min budget has room.
+     */
+    private suspend fun brsGoldCurrency(a: Apis): String? {
+        synchronized(brsLock) {
+            val body = brsCachedBody
+            if (body != null && System.currentTimeMillis() - brsCachedAt < BRS_TTL_MS) {
+                return body
+            }
+        }
+        val nowMs = System.currentTimeMillis()
+        synchronized(brsLock) {
+            if (nowMs < brsNextAttempt) return brsCachedBody
+            if (brsWindowStamps.size >= BRS_MAX_CALLS_PER_WINDOW) {
+                val oldest = brsWindowStamps.first()
+                if (nowMs - oldest < BRS_WINDOW_MS) return brsCachedBody
+                while (brsWindowStamps.isNotEmpty() && nowMs - brsWindowStamps.first() >= BRS_WINDOW_MS) {
+                    brsWindowStamps.removeFirst()
+                }
+            }
+            if (nowMs - brsLastCall < BRS_MIN_INTERVAL_MS) return brsCachedBody
+            brsLastCall = nowMs
+            brsWindowStamps.addLast(nowMs)
+        }
+        return try {
+            val body = a.brs.goldCurrency(BRS_KEY).string()
+            synchronized(brsLock) {
+                brsCachedBody = body
+                brsCachedAt = System.currentTimeMillis()
+                brsFailureCount = 0
+            }
+            body
+        } catch (e: Exception) {
+            synchronized(brsLock) {
+                brsFailureCount++
+                brsNextAttempt = System.currentTimeMillis() + brsBackoffMs()
+            }
+            brsCachedBody // stale is better than nothing
+        }
+    }
+
+    /**
+     * Overlays 24h change percentages from [overlay] onto [cur] WITHOUT
+     * touching live prices: a null/zero/non-finite pct is upgraded to the
+     * overlay's pct when that one is a real (non-zero, finite) number;
+     * anything else — including a live price whose pct is already real —
+     * is left alone. Missing ids in [scope] are inserted whole.
+     * Returns true when anything changed (used for mirror-break decisions).
+     */
+    fun overlayPct(
+        cur: MutableMap<String, Pair<Double, Double?>>,
+        overlay: Map<String, Pair<Double, Double?>>,
+        scope: Collection<String>,
+    ): Boolean {
+        var changed = false
+        for (id in scope) {
+            val o = overlay[id] ?: continue
+            val have = cur[id]
+            if (have == null) {
+                cur[id] = o
+                changed = true
+                continue
+            }
+            val hp = have.second
+            val op = o.second
+            if ((hp == null || hp == 0.0 || !hp.isFinite()) &&
+                op != null && op != 0.0 && op.isFinite()
+            ) {
+                cur[id] = have.first to op
+                changed = true
+            }
+        }
+        return changed
+    }
+
+    suspend fun fetch(ctx: Context): Snapshot? {
+        val a = try {
+            apis()
+        } catch (_: Exception) {
+            return null
+        }
+
+        // Entire body runs on IO: ResponseBody.string() and OkHttp execute()
+        // are BLOCKING calls; fetch() is invoked from Main dispatcher (VM).
+        return withContext(Dispatchers.IO) {
+        var usdIrt = 0.0
+        val irt = HashMap<String, Pair<Double, Double?>>() // id → (toman, pct)
+        // --- BrsApi FIRST: ONE call gives usd/eur/gbp + gold18 + emami coin
+        // with LIVE intraday price + 24h change. Authoritative for both —
+        // must run before bulk, whose "dp" resets to 0 at midnight (verified
+        // 2026-09-13: bulk dp=0 vs Brs usd -0.89 / gold18 -1.11). Cached 5
+        // min + backoff + budget cap inside brsGoldCurrency, so quota-safe.
+        val brsKeys = listOf("usd", "eur", "gbp", "gold18", "coin")
+        try {
+            val body = brsGoldCurrency(a) ?: ""
+            if (body.isNotEmpty()) {
+                val parsed = BrsPrices.parse(body, brsKeys)
+                for ((id, p) in parsed) irt[id] = p
+                if (usdIrt <= 0.0) parsed["usd"]?.let { usdIrt = it.first }
+            }
+        } catch (_: Exception) {
+            // free-source fallbacks below cover the gap
+        }
+        // --- Ayar: TSETMC live close (Iran-only, best effort) ---
+        try {
+            val info = a.tse.closingPriceInfo(TseApi.AYAR_INS_CODE).string()
+            val p = TseApi.parseClosingPrice(info)
+            if (p != null) {
+                // TSETMC returns RIALS; the app's IRT unit is TOMAN — divide
+                // by 10 exactly like the tgju fallback below (10x bug fix).
+                irt["ayar"] = (p.first / TgjuHistory.RIALS_PER_TOMAN) to p.second
+            }
+        } catch (_: Exception) {
+            // unreachable outside Iran — keep previous cache silently
+        }
+
+        // --- Ayar fallback: tgju newest close (rial → toman), works worldwide.
+        // Runs when ayar is missing OR its pct is null/zero (TSETMC answers
+        // inside Iran with a live price but a null change) — the live TSETMC
+        // price is always kept, only the pct is overlaid (see overlayPct).
+        if (!irt.containsKey("ayar") || irt["ayar"]?.second?.let { it == 0.0 || !it.isFinite() } != false) {
+            try {
+                val last = TgjuHistory.latestRial(
+                    a.tgju.latest(slug = TgjuHistoryApi.SLUG_AYAR).string(),
+                )
+                val rial = last?.first
+                if (last != null && rial != null && rial > 0.0) {
+                    val toman = rial / TgjuHistory.RIALS_PER_TOMAN
+                    if (!irt.containsKey("ayar")) {
+                        irt["ayar"] = toman to last.second
+                    } else {
+                        overlayPct(irt, mapOf("ayar" to (toman to last.second)), listOf("ayar"))
+                    }
+                }
+            } catch (_: Exception) {
+                // tgju unreachable too — cache keeps the last value
+            }
+        }
+        // --- Bulk snapshot: LAST free resort — ONE call to
+        // call{1..4}.tgju.org/ajax.json carries every instrument with no
+        // pagination. Fills whatever BrsApi/TSETMC/history missed AND overlays
+        // pct where a price is live but its change is null/zero. Its own
+        // "dp" resets to 0 at midnight (verified 2026-09-13), so it must
+        // never overwrite a real pct — overlayPct keeps the existing value
+        // whenever the bulk side is zero. Skipped entirely when every
+        // instrument already has a live price + a real change.
+        val missing = TgjuBulkApi.slugFor.keys.filter { !irt.containsKey(it) }
+        val bulkNeedsPct = TgjuBulkApi.slugFor.keys.any { id ->
+            val s = irt[id]?.second
+            s == null || s == 0.0 || !s.isFinite()
+        }
+        if (missing.isNotEmpty() || bulkNeedsPct || usdIrt <= 0.0) {
+            // execute() is blocking — keep it off the caller's thread.
+            val client = okhttp3.OkHttpClient.Builder()
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(12, TimeUnit.SECONDS)
+                .addInterceptor { chain ->
+                    chain.proceed(
+                        chain.request().newBuilder()
+                            .header("User-Agent", "Mozilla/5.0 (Linux; Android 15) Chrome/126 Mobile Safari/537.36")
+                            .header("Referer", "https://www.tgju.org/")
+                            .build(),
+                    )
+                }
+                .build()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                for (host in TgjuBulkApi.HOSTS) {
+                    try {
+                        val body = client.newCall(
+                            okhttp3.Request.Builder().url(host + "ajax.json").build(),
+                        ).execute().body?.string() ?: ""
+                        val parsed = TgjuBulkApi.parse(body)
+                        var used = false
+                        for (id in missing) {
+                            val p = parsed[id] ?: continue
+                            if (!irt.containsKey(id)) {
+                                irt[id] = p
+                                used = true
+                            }
+                        }
+                        if (overlayPct(irt, parsed, TgjuBulkApi.slugFor.keys)) used = true
+                        if (usdIrt <= 0.0) {
+                            val u = parsed["usd"]?.first ?: 0.0
+                            if (u > 0.0) {
+                                usdIrt = u
+                                used = true
+                            }
+                        }
+                        if (used) break
+                    } catch (_: Exception) {
+                        // try next mirror
+                    }
+                }
+            }
+        }
+
+        // --- Sticky IRT cache: a transient failure burst (BrsApi + tsetmc +
+        // tgju) must never erase asset prices — reuse last known values.
+        run {
+            val prefs = ctx.getSharedPreferences("market_irt_cache", Context.MODE_PRIVATE)
+            val ed = prefs.edit()
+            irt.forEach { (id, v) -> ed.putFloat(id, v.first.toFloat()) }
+            if (usdIrt > 0.0) ed.putFloat("usd_irt", usdIrt.toFloat())
+            ed.apply()
+            listOf("usd", "eur", "gbp", "gold18", "coin", "ayar").forEach { id ->
+                if (!irt.containsKey(id)) {
+                    prefs.getFloat(id, 0f).takeIf { it > 0f }?.let { irt[id] = it.toDouble() to 0.0 }
+                }
+            }
+            if (usdIrt <= 0.0) {
+                prefs.getFloat("usd_irt", 0f).takeIf { it > 0f }?.let { usdIrt = it.toDouble() }
+            }
+        }
+
+        val eurToUsd = if (usdIrt > 0 && irt["eur"] != null) {
+            irt.getValue("eur").first / usdIrt
+        } else 0.0
+
+        // --- Crypto chain per coin
+        val quotes = ArrayList<Quote>()
+        for ((id, ref) in COINS) {
+            val r = cryptoUsd(a, ref)
+            if (r != null) quotes.add(Quote(id, r.first, r.second ?: 0.0))
+        }
+
+        // --- USD-normalized quotes for IRT-priced assets
+        if (usdIrt > 0) {
+            // pass through the REAL usd 24h pct from the IRT source if it gave one
+            val usdPct = irt["usd"]?.second?.takeIf { it.isFinite() } ?: 0.0
+            quotes.add(Quote("usd", 1.0, usdPct))
+            for (id in listOf("eur", "gbp", "gold18", "coin", "ayar")) {
+                val p = irt[id] ?: continue
+                quotes.add(Quote(id, p.first / usdIrt, p.second ?: 0.0))
+            }
+        }
+
+        // --- Ayar safety net: even without a usable USD rate, publish its IRT quote ---
+        if (quotes.none { it.id == "ayar" } && irt["ayar"] != null) {
+            val p = irt.getValue("ayar")
+            quotes.add(Quote("ayar", 0.0, p.second ?: 0.0, irtPrice = p.first))
+        }
+
+        // --- Oil + US stocks: Yahoo chart meta (live price + 24h change)
+        for (id in listOf("brent", "wti", "aapl", "msft", "nvda", "tsla", "amzn")) {
+            val q = yahooQuote(a, id)
+            if (q != null) quotes.add(q)
+        }
+        if (quotes.isEmpty()) null
+        else {
+            val snap = Snapshot(quotes, usdIrt, eurToUsd, System.currentTimeMillis())
+            writeWidgetCache(ctx.applicationContext, snap)
+            snap
+        }
+        }
+    }
+
+    /** One Yahoo call per asset: meta gives regularMarketPrice + previous close. */
+    private suspend fun yahooQuote(a: Apis, assetId: String): Quote? {
+        val symbol = YahooApi.symbolFor[assetId] ?: return null
+        return try {
+            val raw = a.yahoo.chart(
+                url = YahooApi.proxiedChartUrl(symbol),
+                interval = "1d",
+                range = "5d",
+            ).string()
+            val parsed = YahooChart.parse(raw) ?: return null
+            val price = parsed.price?.takeIf { it.isFinite() && it > 0.0 } ?: return null
+            val prev = parsed.previousClose?.takeIf { it.isFinite() && it > 0.0 }
+            val change = prev?.let { (price - it) / it * 100.0 } ?: 0.0
+            Quote(assetId, price, change)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private suspend fun cryptoUsd(a: Apis, ref: CoinRef): Pair<Double, Double?>? {
+        // 1. Binance (highest limit, first)
+        try {
+            val t = a.binance.ticker24h(ref.binance)
+            val p = t.lastPrice?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+            if (p != null) return p to t.priceChangePercent?.toDoubleOrNull()
+        } catch (_: Exception) {
+        }
+        // 2. Kraken (skipped for coins it does not list)
+        if (ref.kraken != null) {
+            try {
+                val r = a.kraken.ticker(ref.kraken).result?.values?.firstOrNull()
+                val p = r?.c?.firstOrNull()?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+                if (p != null) {
+                    val open = r.o?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+                    return p to (open?.let { (p - it) / it * 100.0 })
+                }
+            } catch (_: Exception) {
+            }
+        }
+        // 3. CoinGecko (tight rate limit, third)
+        try {
+            val list = a.gecko.markets(ids = ref.gecko)
+            val g = list.firstOrNull { it.id == ref.gecko } ?: list.firstOrNull()
+            val p = g?.current_price?.takeIf { it.isFinite() && it > 0.0 }
+            if (p != null) return p to g.price_change_percentage_24h
+        } catch (_: Exception) {
+        }
+        // 4. CoinPaprika (last)
+        try {
+            val q = a.paprika.ticker(ref.paprika).quotes?.USD
+            val p = q?.price?.takeIf { it.isFinite() && it > 0.0 }
+            if (p != null) return p to q.percent_change_24h
+        } catch (_: Exception) {
+        }
+        return null
+    }
+
+    fun writeWidgetCache(ctx: Context, snap: Snapshot) {
+        try {
+            val cache = ctx.getSharedPreferences("asset_widget_cache", Context.MODE_PRIVATE)
+            val ed = cache.edit()
+            val byId = snap.quotes.associateBy { it.id }
+            for (asset in Assets.all) {
+                val q = byId[asset.id]
+                ed.putString("name_" + asset.id, asset.fa)
+                if (q != null) {
+                    ed.putString("price_usd_" + asset.id, q.priceUsd.toString())
+                    ed.putString("pct24_" + asset.id, q.change24h.toString())
+                    q.irtPrice?.let { ed.putString("price_irt_" + asset.id, it.toString()) }
+                } else {
+                    ed.remove("price_usd_" + asset.id)
+                    ed.remove("pct24_" + asset.id)
+                    // stale IRT must go too, or the widget keeps showing an
+                    // old toman price for an asset that has no fresh quote
+                    ed.remove("price_irt_" + asset.id)
+                }
+            }
+            ed.putString("usd_to_irt", snap.usdToIrt.toString())
+            ed.putString("eur_to_usd", snap.eurToUsd.toString())
+            ed.apply()
+        } catch (_: Exception) {
+        }
+    }
+}

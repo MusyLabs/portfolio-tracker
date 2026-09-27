@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Offline asset chip: Tesla. Uniform 40dp circle #2A3344 + Simple Icons brand glyph (CC0). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="40dp"
+    android:height="40dp"
+    android:viewportWidth="40"
+    android:viewportHeight="40">
+    <path
+        android:fillColor="#2A3344"
+        android:pathData="M0,20a20,20 0 1,0 40,0a20,20 0 1,0 -40,0z" />
+    <path
+        android:fillColor="#E82127"
+        android:pathData="M 20.0,13.63 L 22.37,10.73 C 22.37,10.73 26.44,10.82 30.48,12.70 C 29.45,14.27 27.39,15.04 27.39,15.04 C 27.25,13.66 26.28,13.32 23.22,13.32 L 20.0,31.5 L 16.75,13.32 C 13.71,13.32 12.74,13.66 12.60,15.04 C 12.60,15.04 10.54,14.27 9.51,12.71 C 13.56,10.82 17.62,10.74 17.62,10.74 L 20.0,13.63 L 19.99,13.64 L 20.0,13.64 L 20.0,13.63 M 20.0,9.90 C 23.27,9.87 27.02,10.40 30.85,12.08 C 31.36,11.15 31.5,10.75 31.5,10.75 C 27.30,9.08 23.38,8.51 20.0,8.5 C 16.61,8.51 12.69,9.08 8.5,10.75 C 8.5,10.75 8.68,11.25 9.14,12.08 C 12.97,10.40 16.72,9.87 20.0,9.89 L 20.0,9.90 L 20.0,9.90" />
+</vector>

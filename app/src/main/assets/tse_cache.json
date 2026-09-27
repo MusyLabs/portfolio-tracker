@@ -1,0 +1,47 @@
+[
+  {
+    "assetId": "FOOLAD",
+    "symbol": "فولاد",
+    "symbolEn": "FOOLAD",
+    "insCode": "35558997086503430",
+    "close_price": 512.5,
+    "pct_change": 1.24,
+    "date": "2026-09-09"
+  },
+  {
+    "assetId": "FAMELI",
+    "symbol": "فملی",
+    "symbolEn": "FAMELI",
+    "insCode": "35425587644337450",
+    "close_price": 698.0,
+    "pct_change": -0.43,
+    "date": "2026-09-09"
+  },
+  {
+    "assetId": "SHASTA",
+    "symbol": "شستا",
+    "symbolEn": "SHASTA",
+    "insCode": "49579002138234774",
+    "close_price": 121.4,
+    "pct_change": 0.87,
+    "date": "2026-09-09"
+  },
+  {
+    "assetId": "KHODRO",
+    "symbol": "خودرو",
+    "symbolEn": "KHODRO",
+    "insCode": "35760371028581470",
+    "close_price": 289.3,
+    "pct_change": 2.05,
+    "date": "2026-09-09"
+  },
+  {
+    "assetId": "VBMLT",
+    "symbol": "وبملت",
+    "symbolEn": "VBMLT",
+    "insCode": "778253364357513",
+    "close_price": 231.8,
+    "pct_change": -1.12,
+    "date": "2026-09-09"
+  }
+]

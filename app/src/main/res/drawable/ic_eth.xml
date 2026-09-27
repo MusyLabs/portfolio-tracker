@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Offline asset chip: Ethereum. Uniform 40dp circle #2A3344 + Simple Icons brand glyph (CC0). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="40dp"
+    android:height="40dp"
+    android:viewportWidth="40"
+    android:viewportHeight="40">
+    <path
+        android:fillColor="#2A3344"
+        android:pathData="M0,20a20,20 0 1,0 40,0a20,20 0 1,0 -40,0z" />
+    <path
+        android:fillColor="#627EEA"
+        android:pathData="M 19.94,25.72 L 12.88,21.55 L 19.94,31.5 L 27.00,21.55 L 19.94,25.72 L 19.94,25.72 L 19.94,25.72 M 20.05,8.5 L 12.99,20.21 L 20.05,24.38 L 27.11,20.21 L 20.05,8.5" />
+</vector>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Offline asset chip: Microsoft. Uniform 40dp circle #2A3344 + 4-square logo (brand colors). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="40dp"
+    android:height="40dp"
+    android:viewportWidth="40"
+    android:viewportHeight="40">
+    <path
+        android:fillColor="#2A3344"
+        android:pathData="M0,20a20,20 0 1,0 40,0a20,20 0 1,0 -40,0z" />
+    <path android:fillColor="#F25022" android:pathData="M12.5,12.5 H19 V19 H12.5 Z" />
+    <path android:fillColor="#7FBA00" android:pathData="M21,12.5 H27.5 V19 H21 Z" />
+    <path android:fillColor="#00A4EF" android:pathData="M12.5,21 H19 V27.5 H12.5 Z" />
+    <path android:fillColor="#FFB900" android:pathData="M21,21 H27.5 V27.5 H21 Z" />
+</vector>

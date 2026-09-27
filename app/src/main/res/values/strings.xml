@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Portfolio Tracker</string>
+
+    <!-- Empty states (appllama composed empty states; Kotlin Strings.kt mirrors these) -->
+    <string name="empty_portfolio_hint">Add your first transaction to build total value, P&amp;L and asset allocation here</string>
+    <string name="add_first_asset">Add first asset</string>
+
+    <!-- 2x2 multi-asset widget -->
+    <string name="widget_multi_label">Gold · Ayar · USD</string>
+    <string name="widget_multi_desc">Gold 18K, Ayar ETF and US Dollar prices in the base currency. Tap to refresh.</string>
+    <string name="widget_multi_name_gold18">Gold 18K</string>
+    <string name="widget_multi_name_ayar">Ayar Gold ETF</string>
+    <string name="widget_multi_name_usd">US Dollar</string>
+</resources>
