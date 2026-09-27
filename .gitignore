@@ -1,0 +1,21 @@
+# ---> Python
+__pycache__/
+*.py[cod]
+# ---> Android / Gradle
+.gradle/
+build/
+local.properties
+*.ap_
+*.aab
+*.apk
+!gradle/wrapper/gradle-wrapper.jar
+# ---> IDE
+.idea/
+*.iml
+.DS_Store
+# ---> Secrets (never commit keys) — exception: release keystore committed intentionally
+# (private single-user repo; fixed signing key so updates install over previous versions)
+secrets/
+*.keystore
+!keystore/release.keystore
+*.jks
