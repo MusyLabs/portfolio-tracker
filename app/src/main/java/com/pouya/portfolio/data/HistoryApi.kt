@@ -250,6 +250,9 @@ class RealHistoryApi(
      * start/length paging, so the first 5 rows cover anything newer than the
      * cached tip (at most one full day lands at a time). [TgjuHistory.parse]
      * converts one payload to (epochMs, close TOMAN), deduped by day.
+     * The tip row itself is re-included (>=): tgju's current-day row is still
+     * forming and can be revised, and the merge lets the fresh delta win on
+     * overlap — same rule as [cryptoDelta].
      */
     private suspend fun tgjuDelta(slug: String, sinceTs: Long): List<Pair<Long, Double>> {
         val api = tgju ?: return emptyList()
@@ -258,7 +261,7 @@ class RealHistoryApi(
         } catch (_: Exception) {
             return emptyList()
         }
-        return TgjuHistory.parse(raw).filter { (ts, _) -> ts > sinceTs }
+        return TgjuHistory.parse(raw).filter { (ts, _) -> ts >= sinceTs }
     }
 
     /**
@@ -276,7 +279,7 @@ class RealHistoryApi(
         return TgjuHistory.merge(
             primary = page(TgjuHistoryApi.SLUG_AYAR),
             fallback = page(TgjuHistoryApi.SLUG_AYAR_LEGACY),
-        ).filter { (ts, _) -> ts > sinceTs }
+        ).filter { (ts, _) -> ts >= sinceTs }
     }
 
     /**
