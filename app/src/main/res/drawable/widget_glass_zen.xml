@@ -31,17 +31,16 @@
                 android:endColor="#1EFFFFFF" />
         </shape>
     </item>
-    <!-- Specular top highlight: bright edge glow fading down -->
-    <item
-        android:left="8dp"
-        android:right="8dp"
-        android:top="1dp"
-        android:bottom="62%">
+    <!-- Specular top highlight: bright top edge light fading down.
+         Full-bleed vertical gradient (layer-list insets can't take %);
+         the center stop pulls the fade so it stays near the top. -->
+    <item>
         <shape android:shape="rectangle">
             <corners android:radius="@dimen/widget_corner_radius" />
             <gradient
                 android:angle="270"
-                android:startColor="#40FFFFFF"
+                android:startColor="#38FFFFFF"
+                android:centerColor="#0AFFFFFF"
                 android:endColor="#00FFFFFF" />
         </shape>
     </item>
