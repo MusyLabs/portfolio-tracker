@@ -7,6 +7,7 @@ import com.pouya.portfolio.data.remote.TalagramApi
 import com.pouya.portfolio.data.remote.TalagramBars
 import com.pouya.portfolio.data.remote.TgjuHistory
 import com.pouya.portfolio.data.remote.TgjuHistoryApi
+import com.pouya.portfolio.data.remote.TgjuTodayTicks
 import com.pouya.portfolio.data.remote.TseApi
 import com.pouya.portfolio.data.remote.YahooApi
 import com.pouya.portfolio.data.remote.YahooChart
@@ -212,8 +213,8 @@ class RealHistoryApi(
      */
     private fun windowFor(assetId: String, limit: Int): (List<Pair<Long, Double>>) -> List<Pair<Long, Double>> =
         when (assetId.lowercase()) {
-            "usd", "gold18", "coin", "eur", "gbp", "ayar", "kahroba" -> { TgjuHistory.recent(it, limit) }
-            else -> { it.takeLast(limit) }
+            "usd", "gold18", "coin", "eur", "gbp", "ayar", "kahroba" -> { series -> TgjuHistory.recent(series, limit) }
+            else -> { series -> series.takeLast(limit) }
         }
 
     /** Pure timestamp merge used by the delta sync: no point is dropped or
