@@ -568,7 +568,7 @@ object RealMarketFetcher {
         }
     }
 
-    private data class CurPct(val usd: Double, val eur: Double, val irt: Double)
+    internal data class CurPct(val usd: Double, val eur: Double, val irt: Double)
 
     /**
      * Assets whose [Quote.change24h] is quoted in TOMAN (the IRT-native
