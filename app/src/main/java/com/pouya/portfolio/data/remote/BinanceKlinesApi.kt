@@ -16,6 +16,11 @@ interface BinanceKlinesApi {
         @Query("symbol") symbol: String,
         @Query("interval") interval: String = "1d",
         @Query("limit") limit: Int = 30,
+        /**
+         * v7.6 delta sync: inclusive lower bound (ms) for the first kline.
+         * Null (default) preserves the old full-range behavior.
+         */
+        @Query("startTime") startTime: Long? = null,
     ): List<List<String>>
 
     companion object {

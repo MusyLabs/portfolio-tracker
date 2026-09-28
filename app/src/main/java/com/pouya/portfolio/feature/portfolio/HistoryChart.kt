@@ -55,9 +55,18 @@ object HistoryChartBridge {
     var api: com.pouya.portfolio.data.HistoryApi? = null
 }
 
-private suspend fun historyGetDaily(assetId: String, days: Int): List<Pair<Long, Double>> =
+/** Cache-first read (no network): the chart paints this instantly. */
+private suspend fun historyGetDailyCached(assetId: String, days: Int): List<Pair<Long, Double>> =
     try {
-        HistoryChartBridge.api?.getDaily(assetId, days) ?: emptyList()
+        HistoryChartBridge.api?.getDailyCached(assetId, days) ?: emptyList()
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+/** Background revalidation: refreshes the cache, falls back to it on failure. */
+private suspend fun historyRefreshDaily(assetId: String, days: Int): List<Pair<Long, Double>> =
+    try {
+        HistoryChartBridge.api?.refreshDaily(assetId, days) ?: emptyList()
     } catch (_: Exception) {
         emptyList()
     }
@@ -65,6 +74,22 @@ private suspend fun historyGetDaily(assetId: String, days: Int): List<Pair<Long,
 private suspend fun historyGetDailyMax(assetId: String, days: Int): List<Pair<Long, Double>> =
     try {
         HistoryChartBridge.api?.getDailyMax(assetId, days) ?: emptyList()
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+/** Cache-first read of the long historical-FX series (no network). */
+private suspend fun historyGetDailyMaxCached(assetId: String, days: Int): List<Pair<Long, Double>> =
+    try {
+        HistoryChartBridge.api?.getDailyMaxCached(assetId, days) ?: emptyList()
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+/** Background revalidation of the long historical-FX series. */
+private suspend fun historyRefreshDailyMax(assetId: String, days: Int): List<Pair<Long, Double>> =
+    try {
+        HistoryChartBridge.api?.refreshDailyMax(assetId, days) ?: emptyList()
     } catch (_: Exception) {
         emptyList()
     }
@@ -121,70 +146,83 @@ fun PortfolioHistoryChart(
     LaunchedEffect(days, amountsKey, totalsKey, base, usdToIrt, eurToIrt) {
         loading = true
         intradayMissing = false
+        // Merges per-holding histories with historical-FX conversion and
+        // anchors the right edge to the LIVE total (same math as the header:
+        // holdings × current quotes in the base currency). The archive's
+        // last daily close can lag the live price by a day, which used to
+        // make the scrubbed last point disagree with the header.
+        fun assemble(
+            per: List<Pair<String, Pair<Double, List<Pair<Long, Double>>>>>,
+            usdTomanHist: List<Pair<Long, Double>>,
+            eurIrtHist: List<Pair<Long, Double>>,
+        ): List<Pair<Long, Double>> =
+            buildSeries(per, base, usdTomanHist, eurIrtHist, usdToIrt, eurToIrt).let { built ->
+                val liveTotal = holdings.sumOf { it.valueBase ?: 0.0 }
+                if (built.size >= 2 && liveTotal > 0.0) {
+                    built + (System.currentTimeMillis() to liveTotal)
+                } else built
+            }
         try {
             if (amountsKey.isEmpty()) {
                 points = emptyList()
+            } else if (days == 1) {
+                // 1D: real intraday only — per-holding sources: Binance 1h
+                // (btc/eth), Yahoo 5m (stocks/oil), tgju today-tick tape
+                // (usd/gold18/coin/eur/gbp/ayar). Built by the shared
+                // data-layer helper so the worker/widget cache uses the
+                // exact same math. A holding with no intraday source
+                // (kahroba) is reported missing: the merged series would
+                // silently drop it and fake a partial portfolio, so the
+                // honest empty state renders instead.
+                val (series, missing) = com.pouya.portfolio.data.buildPortfolio1d(
+                    holdings = amountsKey,
+                    base = base,
+                    todayUsdToIrt = usdToIrt,
+                    todayEurToIrt = eurToIrt,
+                    liveTotalBase = holdings.sumOf { it.valueBase ?: 0.0 },
+                    intradayOf = { id -> historyGetIntraday(id) },
+                    fxOf = { id, d -> historyGetDailyMax(id, d) },
+                )
+                if (missing.isNotEmpty()) {
+                    intradayMissing = true
+                    points = emptyList()
+                } else {
+                    points = series
+                }
             } else {
-                val per = coroutineScope {
+                // Daily ranges: cache-first. Paint the local copy instantly
+                // (even stale), revalidate in the background and morph to
+                // fresh data. Skeleton only on a true cold start with zero
+                // cache; a partial cache keeps the skeleton rather than a
+                // briefly understated chart.
+                val perCached = coroutineScope {
                     amountsKey.map { (id, amt) ->
                         async {
-                            val hist = try {
-                                // 1D = real intraday bars ONLY (Binance hourly
-                                // / Yahoo 5-minute). Fewer than 3 real points
-                                // is not a chart — the old "last two daily
-                                // closes" fallback drew a fake perfectly-
-                                // straight diagonal. A holding without an
-                                // intraday source contributes nothing here.
-                                if (days == 1) {
-                                    val intra = historyGetIntraday(id)
-                                        .filter { it.second.isFinite() && it.second >= 0.0 }
-                                        .sortedBy { it.first }
-                                    if (intra.size >= 3) intra else emptyList()
-                                } else {
-                                    historyGetDaily(id, days)
-                                }
-                            } catch (_: Exception) {
-                                emptyList()
-                            }
-                            id to (amt to hist.filter { it.second.isFinite() && it.second >= 0.0 }
+                            id to (amt to historyGetDailyCached(id, days)
+                                .filter { it.second.isFinite() && it.second >= 0.0 }
                                 .sortedBy { it.first })
                         }
                     }.awaitAll()
                 }
-                // 1D honesty: if ANY holding has no intraday source, the
-                // merged series would silently drop that holding and fake a
-                // partial portfolio — show the empty state instead.
-                if (days == 1 && per.any { it.second.second.isEmpty() }) {
-                    intradayMissing = true
-                    points = emptyList()
-                } else {
-                    // Historical FX for converting toman-native assets at THEIR time:
-                    // tgju 'usd' toman archive + DIRECT Iranian 'eur' toman
-                    // archive (price_eur) — never global EUR/USD × USD/IRT.
-                    val usdTomanHist = try {
-                        historyGetDailyMax("usd", 3650)
-                    } catch (_: Exception) {
-                        emptyList()
-                    }
-                    val eurIrtHist = try {
-                        historyGetDailyMax("eur", 3650)
-                    } catch (_: Exception) {
-                        emptyList()
-                    }
-                    points = buildSeries(
-                        per, base, usdTomanHist, eurIrtHist, usdToIrt, eurToIrt,
-                    ).let { built ->
-                        // Anchor the right edge to the LIVE total (same math as
-                        // the header: holdings × current quotes in the base
-                        // currency). The archive's last daily close can lag the
-                        // live price by a day, which used to make the scrubbed
-                        // last point disagree with the header — now they match.
-                        val liveTotal = holdings.sumOf { it.valueBase ?: 0.0 }
-                        if (built.size >= 2 && liveTotal > 0.0) {
-                            built + (System.currentTimeMillis() to liveTotal)
-                        } else built
-                    }
+                val u2iCached = historyGetDailyMaxCached("usd", 3650)
+                val e2iCached = historyGetDailyMaxCached("eur", 3650)
+                if (perCached.all { it.second.second.isNotEmpty() }) {
+                    points = assemble(perCached, u2iCached, e2iCached)
+                    loading = false
                 }
+                val perFresh = coroutineScope {
+                    amountsKey.map { (id, amt) ->
+                        async {
+                            id to (amt to historyRefreshDaily(id, days)
+                                .filter { it.second.isFinite() && it.second >= 0.0 }
+                                .sortedBy { it.first })
+                        }
+                    }.awaitAll()
+                }
+                val u2iFresh = historyRefreshDailyMax("usd", 3650).ifEmpty { u2iCached }
+                val e2iFresh = historyRefreshDailyMax("eur", 3650).ifEmpty { e2iCached }
+                val rebuilt = assemble(perFresh, u2iFresh, e2iFresh)
+                if (rebuilt != points) points = rebuilt
             }
         } catch (_: Exception) {
             points = emptyList()

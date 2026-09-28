@@ -14,8 +14,8 @@ android {
         applicationId = "com.pouya.portfolio"
         minSdk = 26
         targetSdk = 34
-        versionCode = 24
-        versionName = "7.4"
+        versionCode = 25
+        versionName = "7.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true

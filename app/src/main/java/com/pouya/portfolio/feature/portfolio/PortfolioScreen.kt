@@ -61,6 +61,7 @@ import com.pouya.portfolio.core.design.ZenHairline
 import com.pouya.portfolio.core.design.ZenHeroNumber
 import com.pouya.portfolio.core.design.ZenLabel
 import com.pouya.portfolio.core.design.ZenMuted
+import com.pouya.portfolio.core.design.ZenPullToRefreshBox
 import com.pouya.portfolio.core.design.ZenSheet
 import com.pouya.portfolio.core.design.ZenText
 import com.pouya.portfolio.core.design.ZenType
@@ -125,22 +126,31 @@ fun PortfolioScreen(
                 .background(ZenBg)
                 .padding(padding),
         ) {
-            if (ui.holdings.isEmpty() && ui.txs.isEmpty()) {
-                EmptyPortfolio(
-                    base = ui.base,
-                    lang = ui.lang,
-                    onAdd = { showSheet = true },
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = 26.dp,
-                        end = 26.dp,
-                        bottom = 140.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+            // Pull-to-refresh (Zen breathing hairline): the line draws with
+            // pull distance, breathes while the real refresh job runs, and
+            // fades crisply when it completes/fails.
+            val isRefreshing by vm.isRefreshing.collectAsStateWithLifecycle()
+            ZenPullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = { vm.refresh() },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                if (ui.holdings.isEmpty() && ui.txs.isEmpty()) {
+                    EmptyPortfolio(
+                        base = ui.base,
+                        lang = ui.lang,
+                        onAdd = { showSheet = true },
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 26.dp,
+                            end = 26.dp,
+                            bottom = 140.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                     item {
                         HeroBlock(
                             totalBase = ui.totalBase,
@@ -232,6 +242,7 @@ fun PortfolioScreen(
                     }
                 }
             }
+            } // ZenPullToRefreshBox
             if (showSheet) {
                 ZenSheet(onDismiss = dismissSheet) {
                     // Contract implemented by W6 (AddTxSheet):

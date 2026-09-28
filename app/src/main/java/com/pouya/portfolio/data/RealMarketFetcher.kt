@@ -13,6 +13,9 @@ import com.pouya.portfolio.data.remote.CoinPaprikaApi
 import com.pouya.portfolio.data.remote.KrakenApi
 import com.pouya.portfolio.data.remote.TseApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import com.pouya.portfolio.data.remote.TgjuBulkApi
 import com.pouya.portfolio.data.remote.TgjuHistory
@@ -22,7 +25,6 @@ import com.pouya.portfolio.data.remote.TalagramBars
 import com.pouya.portfolio.data.remote.YahooApi
 import com.pouya.portfolio.data.remote.YahooChart
 import com.squareup.moshi.Moshi
-import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import java.util.concurrent.TimeUnit
@@ -89,7 +91,10 @@ object RealMarketFetcher {
     private fun apis(): Apis = cached ?: synchronized(this) {
         cached ?: run {
             val moshi = Moshi.Builder().build()
-            val client = OkHttpClient.Builder()
+            // Shared app networking stack (v7.6 perf batch): one dispatcher
+            // + connection pool across live-market and history fetches.
+            // Custom timeouts via newBuilder() — still the shared pool.
+            val client = com.pouya.portfolio.core.network.AppHttp.client.newBuilder()
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(15, TimeUnit.SECONDS)
                 .build()
@@ -212,6 +217,58 @@ object RealMarketFetcher {
         return changed
     }
 
+    /**
+     * 24h % as the last completed daily move: (last − previous)/previous × 100
+     * from the two most recent DISTINCT daily points of the asset's own
+     * archive. Distinct timestamps — a duplicated close never compares
+     * against itself. Equal-valued points are NOT skipped: a genuinely flat
+     * close yields exactly 0.0. Null when fewer than two usable (positive,
+     * finite) points exist. Pure — unit-tested.
+     */
+    internal fun dailyChangePct(series: List<Pair<Long, Double>>): Double? {
+        val pts = series
+            .filter { it.first > 0L && it.second.isFinite() && it.second > 0.0 }
+            .sortedBy { it.first }
+        if (pts.size < 2) return null
+        val last = pts.last()
+        val prev = pts.asReversed().firstOrNull { it.first < last.first } ?: return null
+        return (last.second - prev.second) / prev.second * 100.0
+    }
+
+    /**
+     * Overlays the daily-archive 24h % for the daily-frequency IRT assets
+     * (usd/eur/gbp/gold18/coin/ayar). A source pct can sit at 0 (BrsApi
+     * change_percent after midnight, the sticky cache's hardcoded 0.0) while
+     * the archive's last-vs-previous close is real. overlayPct upgrades only
+     * null/zero/non-finite pcts — a live intraday pct is never overwritten,
+     * and a genuinely flat price keeps its 0%. Crypto keeps its true 24h
+     * window (untouched); kahroba already carries talagram's last-vs-prev.
+     * Cache-first reads only — never blocks the refresh on a network call;
+     * a warm cache (app-start prefetch) makes the overlay land immediately.
+     */
+    private suspend fun overlayDailyPct(irt: MutableMap<String, Pair<Double, Double?>>) {
+        val hist = MarketRegistry.history ?: return
+        val ids = listOf("usd", "eur", "gbp", "gold18", "coin", "ayar")
+        val overlay = coroutineScope {
+            ids.map { id ->
+                async(Dispatchers.IO) {
+                    val series = try {
+                        hist.getDailyCached(id, 30)
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    val pct = dailyChangePct(series) ?: return@async null
+                    val last = series.lastOrNull { it.second.isFinite() && it.second > 0.0 }
+                        ?: return@async null
+                    id to (last.second to pct)
+                }
+            }.awaitAll().filterNotNull().toMap()
+        }
+        if (overlay.isNotEmpty()) {
+            overlayPct(irt, overlay, ids)
+        }
+    }
+
     suspend fun fetch(ctx: Context): Snapshot? {
         val a = try {
             apis()
@@ -224,33 +281,75 @@ object RealMarketFetcher {
         return withContext(Dispatchers.IO) {
         var usdIrt = 0.0
         val irt = HashMap<String, Pair<Double, Double?>>() // id → (toman, pct)
-        // --- BrsApi FIRST: ONE call gives usd/eur/gbp + gold18 + emami coin
-        // with LIVE intraday price + 24h change. Authoritative for both —
-        // must run before bulk, whose "dp" resets to 0 at midnight (verified
-        // 2026-09-13: bulk dp=0 vs Brs usd -0.89 / gold18 -1.11). Cached 5
-        // min + backoff + budget cap inside brsGoldCurrency, so quota-safe.
+        // --- Phase 1: independent sources fan out in parallel (bounded to 6
+        // lanes — one slow source can't spawn an unbounded burst). BrsApi,
+        // TSETMC ayar/kahroba, crypto and Yahoo quotes touch only their own
+        // locals; the conditional fallbacks below (ayar/kahroba tgju +
+        // talagram, bulk) read the merged map and run after the fan-in, in
+        // their original priority order.
         val brsKeys = listOf("usd", "eur", "gbp", "gold18", "coin")
-        try {
-            val body = brsGoldCurrency(a) ?: ""
-            if (body.isNotEmpty()) {
-                val parsed = BrsPrices.parse(body, brsKeys)
+        val lanes = Dispatchers.IO.limitedParallelism(6)
+        val (cryptoResults, yahooResults) = coroutineScope {
+            val brsD = async(lanes) {
+                // BrsApi: ONE call gives usd/eur/gbp + gold18 + emami coin
+                // with LIVE intraday price + 24h change. Authoritative for
+                // both — applied to the map before bulk, whose "dp" resets
+                // to 0 at midnight (verified 2026-09-13: bulk dp=0 vs Brs
+                // usd -0.89 / gold18 -1.11). Cached 5 min + backoff + budget
+                // cap inside brsGoldCurrency, so quota-safe.
+                try {
+                    brsGoldCurrency(a)?.takeIf { it.isNotEmpty() }
+                        ?.let { BrsPrices.parse(it, brsKeys) }
+                } catch (_: Exception) {
+                    null // free-source fallbacks below cover the gap
+                }
+            }
+            // Ayar / Kahroba: TSETMC live close (Iran-only, best effort).
+            // TSETMC returns RIALS; the app's IRT unit is TOMAN — divide by
+            // 10 exactly like the tgju fallbacks (10x bug fix).
+            val tseAyarD = async(lanes) {
+                try {
+                    TseApi.parseClosingPrice(a.tse.closingPriceInfo(TseApi.AYAR_INS_CODE).string())
+                        ?.let { (it.first / TgjuHistory.RIALS_PER_TOMAN) to it.second }
+                } catch (_: Exception) {
+                    null // unreachable outside Iran — keep previous cache silently
+                }
+            }
+            val tseKahrobaD = async(lanes) {
+                try {
+                    TseApi.parseClosingPrice(a.tse.closingPriceInfo(TseApi.KAHROBA_INS_CODE).string())
+                        ?.let { (it.first / TgjuHistory.RIALS_PER_TOMAN) to it.second }
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            val cryptoD = COINS.map { (id, ref) ->
+                async(lanes) {
+                    try {
+                        cryptoUsd(a, ref)?.let { id to it }
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+            }
+            val yahooD = listOf("brent", "wti", "aapl", "msft", "nvda", "tsla", "amzn").map { id ->
+                async(lanes) {
+                    try {
+                        yahooQuote(a, id)
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+            }
+            // Fan-in: BrsApi first (authoritative), then TSETMC.
+            brsD.await()?.let { parsed ->
                 for ((id, p) in parsed) irt[id] = p
                 if (usdIrt <= 0.0) parsed["usd"]?.let { usdIrt = it.first }
             }
-        } catch (_: Exception) {
-            // free-source fallbacks below cover the gap
-        }
-        // --- Ayar: TSETMC live close (Iran-only, best effort) ---
-        try {
-            val info = a.tse.closingPriceInfo(TseApi.AYAR_INS_CODE).string()
-            val p = TseApi.parseClosingPrice(info)
-            if (p != null) {
-                // TSETMC returns RIALS; the app's IRT unit is TOMAN — divide
-                // by 10 exactly like the tgju fallback below (10x bug fix).
-                irt["ayar"] = (p.first / TgjuHistory.RIALS_PER_TOMAN) to p.second
-            }
-        } catch (_: Exception) {
-            // unreachable outside Iran — keep previous cache silently
+            tseAyarD.await()?.let { irt["ayar"] = it }
+            tseKahrobaD.await()?.let { irt["kahroba"] = it }
+            // awaitAll preserves list order → quote order below is unchanged.
+            cryptoD.awaitAll().filterNotNull() to yahooD.awaitAll().filterNotNull()
         }
 
         // --- Ayar fallback: tgju newest close (rial → toman), works worldwide.
@@ -275,18 +374,7 @@ object RealMarketFetcher {
                 // tgju unreachable too — cache keeps the last value
             }
         }
-        // --- Kahroba: TSETMC live close (Iran-only, best effort) ---
-        try {
-            val info = a.tse.closingPriceInfo(TseApi.KAHROBA_INS_CODE).string()
-            val p = TseApi.parseClosingPrice(info)
-            if (p != null) {
-                // TSETMC returns RIALS; the app's IRT unit is TOMAN — divide
-                // by 10 exactly like the ayar block above (10x bug fix).
-                irt["kahroba"] = (p.first / TgjuHistory.RIALS_PER_TOMAN) to p.second
-            }
-        } catch (_: Exception) {
-            // unreachable outside Iran — keep previous cache silently
-        }
+        // --- Kahroba: TSETMC live close ran in the phase-1 fan-out above ---
 
         // --- Kahroba fallback 1: tgju newest close (rial → toman), works
         // worldwide — same layer ayar has (SLUG_KAHROBA confirmed via the
@@ -356,23 +444,18 @@ object RealMarketFetcher {
         }
         if (missing.isNotEmpty() || bulkNeedsPct || usdIrt <= 0.0) {
             // execute() is blocking — keep it off the caller's thread.
-            val client = okhttp3.OkHttpClient.Builder()
-                .connectTimeout(8, TimeUnit.SECONDS)
-                .readTimeout(12, TimeUnit.SECONDS)
-                .addInterceptor { chain ->
-                    chain.proceed(
-                        chain.request().newBuilder()
-                            .header("User-Agent", "Mozilla/5.0 (Linux; Android 15) Chrome/126 Mobile Safari/537.36")
-                            .header("Referer", "https://www.tgju.org/")
-                            .build(),
-                    )
-                }
-                .build()
+            // Shared app client (v7.6); the tgju UA + Referer move onto the
+            // request itself so no second client (and second connection pool)
+            // is needed for this fallback.
+            val client = com.pouya.portfolio.core.network.AppHttp.client
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 for (host in TgjuBulkApi.HOSTS) {
                     try {
                         val body = client.newCall(
-                            okhttp3.Request.Builder().url(host + "ajax.json").build(),
+                            okhttp3.Request.Builder().url(host + "ajax.json")
+                                .header("User-Agent", "Mozilla/5.0 (Linux; Android 15) Chrome/126 Mobile Safari/537.36")
+                                .header("Referer", "https://www.tgju.org/")
+                                .build(),
                         ).execute().body?.string() ?: ""
                         val parsed = TgjuBulkApi.parse(body)
                         var used = false
@@ -417,15 +500,19 @@ object RealMarketFetcher {
             }
         }
 
+        // --- Daily-archive 24h % overlay: fixes the fabricated 0% on
+        // daily-frequency assets (see overlayDailyPct). Cache-first — never
+        // blocks the refresh.
+        overlayDailyPct(irt)
+
         val eurToUsd = if (usdIrt > 0 && irt["eur"] != null) {
             irt.getValue("eur").first / usdIrt
         } else 0.0
 
-        // --- Crypto chain per coin
+        // --- Crypto chain per coin (fetched in parallel with phase 1 above)
         val quotes = ArrayList<Quote>()
-        for ((id, ref) in COINS) {
-            val r = cryptoUsd(a, ref)
-            if (r != null) quotes.add(Quote(id, r.first, r.second ?: 0.0))
+        for ((id, r) in cryptoResults) {
+            quotes.add(Quote(id, r.first, r.second ?: 0.0))
         }
 
         // --- USD-normalized quotes for IRT-priced assets
@@ -448,10 +535,10 @@ object RealMarketFetcher {
             }
         }
 
-        // --- Oil + US stocks: Yahoo chart meta (live price + 24h change)
-        for (id in listOf("brent", "wti", "aapl", "msft", "nvda", "tsla", "amzn")) {
-            val q = yahooQuote(a, id)
-            if (q != null) quotes.add(q)
+        // --- Oil + US stocks: Yahoo chart meta (fetched in parallel with
+        // phase 1 above — live price + 24h change per asset)
+        for (q in yahooResults) {
+            quotes.add(q)
         }
         if (quotes.isEmpty()) null
         else {

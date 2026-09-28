@@ -8,12 +8,15 @@ import com.pouya.portfolio.core.i18n.Lang
 import com.pouya.portfolio.core.i18n.langOf
 import com.pouya.portfolio.core.prefs.SettingsStore
 import com.pouya.portfolio.core.ui.Assets
+import com.pouya.portfolio.core.ui.MarketRegistry
 import com.pouya.portfolio.core.ui.TxRecord
 import com.pouya.portfolio.core.ui.TxType
 import com.pouya.portfolio.core.ui.UiAsset
 import com.pouya.portfolio.core.util.CurrencyConverter
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -151,6 +154,35 @@ class PortfolioViewModel(val store: SettingsStore) : ViewModel() {
 
     fun deleteTx(id: String) {
         viewModelScope.launch { store.deleteTx(id) }
+    }
+
+    private val refreshing = MutableStateFlow(false)
+
+    /** Real pull-to-refresh state: true from job start until it completes/fails. */
+    val isRefreshing: StateFlow<Boolean> = refreshing.asStateFlow()
+
+    /**
+     * Pull-to-refresh entry point: the same market refresh path as the
+     * Market screen (fetch → save snapshot → rates). Null result (offline)
+     * keeps the cache. The indicator starts when the job starts and ends
+     * when it completes or fails — never a timed spinner.
+     */
+    fun refresh() {
+        if (refreshing.value) return
+        viewModelScope.launch {
+            refreshing.value = true
+            try {
+                val fresh = MarketRegistry.fetcher?.invoke()
+                if (fresh != null) {
+                    store.saveSnapshot(fresh)
+                    store.setRates(fresh.usdToIrt, fresh.eurToUsd)
+                }
+            } catch (_: Exception) {
+                // keep the cache; the indicator still ends crisply
+            } finally {
+                refreshing.value = false
+            }
+        }
     }
 }
 

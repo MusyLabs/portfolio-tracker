@@ -574,4 +574,157 @@ class TseParsingTest {
         assertEquals(emptyList<Pair<Long, Double>>(), TseApi.parseDailyList("not json"))
         assertEquals(emptyList<Pair<Long, Double>>(), TseApi.parseDailyList("""{"error":1}"""))
     }
+
+    // ---------- dailyChangePct: the 24h % reference for daily assets ----------
+
+    @Test
+    fun `dailyChangePct uses the last two distinct daily closes`() {
+        val day = 86_400_000L
+        val now = System.currentTimeMillis()
+        val pct = RealMarketFetcher.dailyChangePct(
+            listOf(now - 2 * day to 100.0, now - day to 110.0),
+        )
+        assertEquals(10.0, pct!!, 1e-9)
+    }
+
+    @Test
+    fun `dailyChangePct keeps a genuinely flat close at exactly zero`() {
+        val day = 86_400_000L
+        val now = System.currentTimeMillis()
+        assertEquals(
+            0.0,
+            RealMarketFetcher.dailyChangePct(
+                listOf(now - 2 * day to 69_231.0, now - day to 69_231.0),
+            )!!,
+            1e-12,
+        )
+    }
+
+    @Test
+    fun `dailyChangePct skips duplicate timestamps instead of comparing a close to itself`() {
+        val day = 86_400_000L
+        val now = System.currentTimeMillis()
+        // Duplicated latest close (double-counted bar): must compare against
+        // the previous DISTINCT day, not itself (which would fake 0%).
+        val pct = RealMarketFetcher.dailyChangePct(
+            listOf(
+                now - 2 * day to 100.0,
+                now - day to 110.0,
+                now - day to 110.0,
+            ),
+        )
+        assertEquals(10.0, pct!!, 1e-9)
+    }
+
+    @Test
+    fun `dailyChangePct ignores invalid points and returns null below two valid`() {
+        val day = 86_400_000L
+        val now = System.currentTimeMillis()
+        assertNull(RealMarketFetcher.dailyChangePct(emptyList()))
+        assertNull(RealMarketFetcher.dailyChangePct(listOf(now - day to 100.0)))
+        // Zero / negative closes are unusable as a reference point.
+        assertNull(
+            RealMarketFetcher.dailyChangePct(
+                listOf(now - 2 * day to 0.0, now - day to 100.0),
+            ),
+        )
+        assertNull(
+            RealMarketFetcher.dailyChangePct(
+                listOf(now - 2 * day to -5.0, now - day to 100.0),
+            ),
+        )
+        // Unsorted input is fine — points are ordered by timestamp.
+        val pct = RealMarketFetcher.dailyChangePct(
+            listOf(now - day to 110.0, now - 2 * day to 100.0),
+        )
+        assertEquals(10.0, pct!!, 1e-9)
+    }
+
+    // ---------- cache-first history: instant paint + background revalidate ----------
+
+    private fun usdHistoryApi(tgju: FakeTgjuHistory) = RealHistoryApi(
+        binance = FakeBinanceKlines(),
+        gecko = FakeGeckoRange(),
+        frankfurter = FakeFrankfurter(),
+        yahoo = FakeYahoo(),
+        tgju = tgju,
+    )
+
+    @Test
+    fun `getDailyCached serves the memory copy with zero network calls`() = runTest {
+        val tgju = FakeTgjuHistory(
+            pagesBySlug = mapOf(
+                TgjuHistoryApi.SLUG_USD to tgjuPage(
+                    listOf(tgjuDate(2) to 2_320_000L, tgjuDate(1) to 2_344_010L),
+                ),
+            ),
+        )
+        val api = usdHistoryApi(tgju)
+        val first = api.getDaily("usd", 30) // network, warms the memory cache
+        assertEquals(1, tgju.requestedSlugs.size)
+
+        tgju.fail = true // network now dead
+        val cached = api.getDailyCached("usd", 30)
+        assertEquals(first, cached)
+        assertEquals(1, tgju.requestedSlugs.size) // still 1: no new network call
+    }
+
+    @Test
+    fun `refreshDaily fetches fresh data and falls back to cache on failure`() = runTest {
+        val tgju = FakeTgjuHistory(
+            pagesBySlug = mapOf(
+                TgjuHistoryApi.SLUG_USD to tgjuPage(
+                    listOf(tgjuDate(2) to 2_320_000L, tgjuDate(1) to 2_344_010L),
+                ),
+            ),
+        )
+        val api = usdHistoryApi(tgju)
+        api.getDaily("usd", 30)
+
+        // New data arrives: refresh picks it up AND updates the cache.
+        tgju.pagesBySlug = mapOf(
+            TgjuHistoryApi.SLUG_USD to tgjuPage(
+                listOf(tgjuDate(2) to 2_320_000L, tgjuDate(1) to 2_400_000L),
+            ),
+        )
+        val fresh = api.refreshDaily("usd", 30)
+        assertEquals(240_000.0, fresh.last().second, 1e-9)
+        assertEquals(fresh, api.getDailyCached("usd", 30))
+
+        // Network dies: refresh falls back to the last good copy, never empty.
+        tgju.fail = true
+        assertEquals(fresh, api.refreshDaily("usd", 30))
+    }
+
+    @Test
+    fun `per-range cache keys do not collide`() = runTest {
+        val tgju = FakeTgjuHistory(
+            pagesBySlug = mapOf(
+                TgjuHistoryApi.SLUG_USD to tgjuPage(
+                    listOf(tgjuDate(2) to 2_320_000L, tgjuDate(1) to 2_344_010L),
+                ),
+            ),
+        )
+        val api = usdHistoryApi(tgju)
+        api.getDaily("usd", 7) // warms the "usd:7" key only
+        // The 30d key has no copy yet — must NOT serve the 7d series.
+        assertEquals(emptyList<Pair<Long, Double>>(), api.getDailyCached("usd", 30))
+    }
+
+    @Test
+    fun `getDaily keeps its network-first contract after the cache split`() = runTest {
+        val tgju = FakeTgjuHistory(
+            pagesBySlug = mapOf(
+                TgjuHistoryApi.SLUG_USD to tgjuPage(
+                    listOf(tgjuDate(2) to 2_320_000L, tgjuDate(1) to 2_344_010L),
+                ),
+            ),
+        )
+        val api = usdHistoryApi(tgju)
+        val first = api.getDaily("usd", 30)
+        assertEquals(1, tgju.requestedSlugs.size)
+        // Within TTL the memory copy short-circuits (unchanged behavior).
+        assertEquals(first, api.getDaily("usd", 30))
+        assertEquals(1, tgju.requestedSlugs.size)
+    }
 }

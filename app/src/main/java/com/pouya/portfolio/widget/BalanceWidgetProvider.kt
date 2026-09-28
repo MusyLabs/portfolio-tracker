@@ -36,8 +36,10 @@ import kotlinx.coroutines.runBlocking
  *  - holdings from DataStore `tx_list` (same BUY/SELL netting as
  *    PortfolioViewModel),
  *  - prices + 24h % from the "asset_widget_cache" SharedPreferences,
- *  - sparkline from a provider-side ring buffer of past totals (appended on
- *    every render, capped at 40 points — no history API involved).
+ *  - sparkline from the on-disk 24h portfolio series
+ *    (PortfolioIntradayCache, refreshed by MarketRefreshWorker from the
+ *    same real intraday sources as the in-app 1D chart — still zero
+ *    networking inside the provider).
  *
  * Tap the body to re-render + schedule a one-time MarketRefreshWorker;
  * tap the currency label to change this instance's base currency.
@@ -107,10 +109,6 @@ class BalanceWidgetProvider : AppWidgetProvider() {
         const val ACTION_REFRESH = "com.pouya.portfolio.widget.BALANCE_REFRESH"
         const val PREFS = "balance_widget_prefs"
         const val KEY_CURRENCY_PREFIX = "currency_"
-        const val KEY_SPARK = "spark_usd"
-
-        /** Ring buffer of past totals (USD), ";" separated. */
-        private const val SPARK_MAX = 40
         private const val REQ_CURRENCY_OFFSET = 3_000_000
 
         private val GREEN = Color.parseColor("#4ADE80")
@@ -190,24 +188,6 @@ class BalanceWidgetProvider : AppWidgetProvider() {
                 )
             }
             return BalanceMath.computeTotals(net, quotes, u2i)
-        }
-
-        private fun appendSparkPoint(context: Context, totalUsd: Double): List<Double> {
-            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val vals = (prefs.getString(KEY_SPARK, "") ?: "")
-                .split(";")
-                .mapNotNull { it.toDoubleOrNull() }
-                .filter { it.isFinite() && it > 0.0 }
-                .toMutableList()
-            // Don't record a point when nothing moved — a buffer full of
-            // identical totals carries no shape and only ages the sparkline.
-            val last = vals.lastOrNull()
-            if (last == null || kotlin.math.abs(totalUsd - last) > 1e-9) {
-                vals.add(totalUsd)
-            }
-            while (vals.size > SPARK_MAX) vals.removeAt(0)
-            prefs.edit().putString(KEY_SPARK, vals.joinToString(";") { it.toString() }).apply()
-            return vals
         }
 
         /**
@@ -365,9 +345,17 @@ class BalanceWidgetProvider : AppWidgetProvider() {
                 )
                 views.setViewVisibility(R.id.widget_balance_change, View.VISIBLE)
 
-                val spark = appendSparkPoint(context, totalUsd)
-                if (spark.size >= 2) {
-                    views.setImageViewBitmap(R.id.widget_balance_spark, drawSparkline(spark))
+                // 24h sparkline (v7.6): the REAL cached portfolio series —
+                // per-asset intraday sources (Binance 1h / Yahoo 5m / tgju
+                // today ticks) merged with historical FX, refreshed by
+                // MarketRefreshWorker. The provider does zero networking:
+                // this is a pure local read. Empty/missing cache = no
+                // sparkline (honest), never a synthetic shape.
+                val sparkVals = com.pouya.portfolio.data.PortfolioIntradayCache
+                    .read(context, base)
+                    .map { it.second }
+                if (sparkVals.size >= 2) {
+                    views.setImageViewBitmap(R.id.widget_balance_spark, drawSparkline(sparkVals))
                     views.setViewVisibility(R.id.widget_balance_spark, View.VISIBLE)
                 } else {
                     views.setViewVisibility(R.id.widget_balance_spark, View.GONE)

@@ -61,6 +61,22 @@ interface TgjuHistoryApi {
         @Query("draw") draw: Int = 1,
     ): ResponseBody
 
+    /**
+     * Today's real tick tape for one indicator (verified live 2026-09-29):
+     * GET v1/market/indicator/today-table-data/{slug}?lang=fa →
+     * {"data":[[price, "HH:MM:SS", change, change%, ...], ...]} — one row per
+     * real tick, timestamps in Asia/Tehran, today only (a `date=` param is
+     * ignored; the payload is empty while the market is closed). Prices are
+     * RIAL (÷10 → toman). [TgjuTodayTicks.parse] turns the body into
+     * (epochMs, toman) pairs; every valid tick is kept, none downsampled.
+     */
+    @GET("v1/market/indicator/today-table-data/{slug}")
+    suspend fun todayTicks(
+        @Path("slug") slug: String,
+        @Query("lang") lang: String = "fa",
+        @Query("date") date: String? = null,
+    ): ResponseBody
+
     companion object {
         const val BASE_URL = "https://api.tgju.org/"
 

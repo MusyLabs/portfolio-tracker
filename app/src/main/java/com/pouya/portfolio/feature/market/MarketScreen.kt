@@ -1,12 +1,6 @@
 package com.pouya.portfolio.feature.market
 
 import androidx.activity.compose.ReportDrawnWhen
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,7 +19,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -44,13 +37,12 @@ import com.pouya.portfolio.core.design.MarketRow as ZenMarketRow
 import com.pouya.portfolio.core.design.StaggeredEntrance
 import com.pouya.portfolio.core.design.ZenBg
 import com.pouya.portfolio.core.design.ZenButton
-import com.pouya.portfolio.core.design.ZenChartLine
+import com.pouya.portfolio.core.design.ZenPullToRefreshBox
 import com.pouya.portfolio.core.design.ZenLabel
 import com.pouya.portfolio.core.design.ZenMuted
 import com.pouya.portfolio.core.design.ZenType
 import com.pouya.portfolio.core.design.ZenUp
 import com.pouya.portfolio.core.design.pricePulse
-import com.pouya.portfolio.core.design.rememberReduceMotion
 import com.pouya.portfolio.core.design.zenShimmer
 import com.pouya.portfolio.core.i18n.Lang
 import com.pouya.portfolio.core.i18n.Strings
@@ -106,16 +98,10 @@ fun MarketScreen(
             .background(ZenBg)
             .statusBarsPadding(),
     ) {
-        PullToRefreshBox(
+        ZenPullToRefreshBox(
             isRefreshing = ui.isLoading,
             onRefresh = { vm.refresh() },
             modifier = Modifier.fillMaxSize(),
-            indicator = {
-                BreathingHairline(
-                    isRefreshing = ui.isLoading,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
-            },
         ) {
             LazyColumn(
                 modifier = Modifier
@@ -339,37 +325,3 @@ private fun MarketEmptyState(
     }
 }
 
-/**
- * The pull-to-refresh indicator: a 1dp full-width hairline at the top whose
- * alpha breathes while refreshing. No spinner. Static at full alpha under
- * reduce motion; invisible when not refreshing.
- */
-@Composable
-private fun BreathingHairline(
-    isRefreshing: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val reduceMotion = rememberReduceMotion()
-    val transition = rememberInfiniteTransition(label = "pullHairline")
-    val breathe by transition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "pullHairlineAlpha",
-    )
-    val alpha = when {
-        !isRefreshing -> 0f
-        reduceMotion -> 1f
-        else -> breathe
-    }
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(1.dp)
-            .graphicsLayer { this.alpha = alpha }
-            .background(ZenChartLine),
-    )
-}

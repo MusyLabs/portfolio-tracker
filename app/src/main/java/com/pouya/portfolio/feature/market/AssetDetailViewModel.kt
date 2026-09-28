@@ -12,6 +12,8 @@ import com.pouya.portfolio.core.ui.UiAsset
 import com.pouya.portfolio.core.ui.Quote
 import com.pouya.portfolio.feature.portfolio.HistoryUnits
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -163,50 +165,84 @@ class AssetDetailViewModel(
         loading.value = true
         failed.value = false
         noIntraday.value = false
-        // One-time historical FX load (tgju usd/toman + direct Iranian
-        // eur/toman) for converting charts at THEIR point in time.
+        // One-time historical FX (tgju usd/toman + direct Iranian eur/toman)
+        // for converting charts at THEIR point in time. Cache-first: paint
+        // from the local copy instantly, then revalidate both legs IN
+        // PARALLEL in the background (the old serial 2×3650d fetch was the
+        // slowest part of opening a chart).
         if (!fxLoaded.value) {
+            fxLoaded.value = true
             try {
                 val api = historyApi
                 if (api != null) {
-                    usdTomanHist.value = try {
-                        api.getDailyMax("usd", 3650)
-                    } catch (_: Exception) {
-                        emptyList()
-                    }
-                    eurIrtHist.value = try {
-                        api.getDailyMax("eur", 3650)
-                    } catch (_: Exception) {
-                        emptyList()
+                    usdTomanHist.value = api.getDailyMaxCached("usd", 3650)
+                    eurIrtHist.value = api.getDailyMaxCached("eur", 3650)
+                    viewModelScope.launch {
+                        val (u, e) = coroutineScope {
+                            val ud = async {
+                                runCatching { api.refreshDailyMax("usd", 3650) }.getOrDefault(emptyList())
+                            }
+                            val ed = async {
+                                runCatching { api.refreshDailyMax("eur", 3650) }.getOrDefault(emptyList())
+                            }
+                            ud.await() to ed.await()
+                        }
+                        if (u.isNotEmpty()) usdTomanHist.value = u
+                        if (e.isNotEmpty()) eurIrtHist.value = e
                     }
                 }
             } catch (_: Exception) {
             }
-            fxLoaded.value = true
         }
         try {
             val api = historyApi
             history.value = when {
                 api == null -> emptyList()
-                // 1D = real intraday bars ONLY (Binance hourly / Yahoo
-                // 5-minute). Fewer than 3 real points is not a chart — the
-                // old "last two daily closes" fallback rendered a fake
-                // perfectly-straight diagonal. Assets without an intraday
-                // source (all tgju/talagram assets) get the honest empty
-                // state instead; a missing series must never fake a shape.
                 daysN == 1 -> {
+                    // 1D = real intraday ONLY (Binance 1h / Yahoo 5m / tgju
+                    // today-tick tape with daily-close + live anchors for
+                    // usd/gold18/coin/eur/gbp/ayar). Fewer than 2 real points
+                    // is not a chart — the old "last two daily closes"
+                    // fallback rendered a fake perfectly-straight diagonal.
+                    // Assets without an intraday source (kahroba) get the
+                    // honest empty state instead; a missing series must
+                    // never fake a shape.
                     val intra = api.getIntraday24h(assetId)
                         .filter { it.second.isFinite() && it.second >= 0.0 }
                         .sortedBy { it.first }
-                    if (intra.size >= 3) intra
+                    if (intra.size >= 2) intra
                     else {
                         noIntraday.value = true
                         emptyList()
                     }
                 }
-                else -> api.getDaily(assetId, daysN)
-                    .filter { it.second.isFinite() && it.second >= 0.0 }
-                    .sortedBy { it.first }
+                else -> {
+                    // Cache-first: paint the local copy instantly (even
+                    // stale), revalidate in the background and morph to
+                    // fresh data. Skeleton only on a true cold start with
+                    // zero cache. The days.value guard keeps a late
+                    // revalidation from clobbering a newer range tab.
+                    val cached = api.getDailyCached(assetId, daysN)
+                        .filter { it.second.isFinite() && it.second >= 0.0 }
+                        .sortedBy { it.first }
+                    if (cached.isNotEmpty()) {
+                        loading.value = false
+                        viewModelScope.launch {
+                            val fresh = runCatching { api.refreshDaily(assetId, daysN) }
+                                .getOrDefault(emptyList())
+                                .filter { it.second.isFinite() && it.second >= 0.0 }
+                                .sortedBy { it.first }
+                            if (days.value == daysN && fresh.isNotEmpty() && fresh != history.value) {
+                                history.value = fresh
+                            }
+                        }
+                        cached
+                    } else {
+                        api.getDaily(assetId, daysN)
+                            .filter { it.second.isFinite() && it.second >= 0.0 }
+                            .sortedBy { it.first }
+                    }
+                }
             }
         } catch (_: Exception) {
             history.value = emptyList()

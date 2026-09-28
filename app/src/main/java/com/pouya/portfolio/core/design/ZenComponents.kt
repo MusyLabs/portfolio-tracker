@@ -559,8 +559,11 @@ fun AssetRow(
 
 // ---------------------------------------------------------------------------
 // MarketRow — strict grid: sym 40dp / name weight ellipsis / spark 52dp /
-// price 78dp / change 54dp, 8dp gaps. Sparkline is monochrome ZenFaint —
-// NEVER green/red. Color only on the change %.
+// price (min 78dp, grows — never truncated) / change 54dp, 8dp gaps.
+// Sparkline is monochrome ZenFaint — NEVER green/red. Color only on the
+// change %. The NAME is the sacrificial flexible column (ellipsized); the
+// price always renders its full number (2026-09-29: long IRT strings like
+// IRT24,401,200 were being clipped by the old fixed 78dp width).
 // ---------------------------------------------------------------------------
 
 @Composable
@@ -613,7 +616,7 @@ fun MarketRow(
             maxLines = 1,
             textAlign = TextAlign.End,
             modifier = Modifier
-                .width(78.dp)
+                .widthIn(min = 78.dp)
                 .zenSharedPrice(sharedKey),
         )
         Text(

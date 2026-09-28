@@ -91,6 +91,17 @@ object MarketRegistry {
 }
 
 /** Function-typed indirection so unit tests can stub history without Android. */
-fun interface HistoryProvider {
+interface HistoryProvider {
     suspend fun getDaily(assetId: String, days: Int): List<Pair<Long, Double>>
+
+    /**
+     * Cache-first read (no network): the UI paints this instantly, then
+     * revalidates via [refreshDaily]. Default delegates to [getDaily].
+     */
+    suspend fun getDailyCached(assetId: String, days: Int): List<Pair<Long, Double>> =
+        getDaily(assetId, days)
+
+    /** Background network revalidation of the cached series. */
+    suspend fun refreshDaily(assetId: String, days: Int): List<Pair<Long, Double>> =
+        getDaily(assetId, days)
 }

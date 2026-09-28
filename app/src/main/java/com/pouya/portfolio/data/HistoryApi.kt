@@ -11,7 +11,6 @@ import com.pouya.portfolio.data.remote.TseApi
 import com.pouya.portfolio.data.remote.YahooApi
 import com.pouya.portfolio.data.remote.YahooChart
 import com.squareup.moshi.Moshi
-import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import java.time.LocalDate
@@ -47,6 +46,23 @@ interface HistoryApi {
     suspend fun getDaily(assetId: String, days: Int): List<Pair<Long, Double>>
 
     /**
+     * Cache-first read: the best locally-available series (memory → disk),
+     * NO network. The UI paints this instantly, then revalidates in the
+     * background via [refreshDaily] and morphs to the fresh series.
+     * Skeletons are only for a true cold start with zero cache.
+     */
+    suspend fun getDailyCached(assetId: String, days: Int): List<Pair<Long, Double>> =
+        getDaily(assetId, days)
+
+    /**
+     * Network refresh of the cached series: updates memory + disk and
+     * returns the fresh series; falls back to the last good local copy
+     * when the network fails (never throws a bare failure at the UI).
+     */
+    suspend fun refreshDaily(assetId: String, days: Int): List<Pair<Long, Double>> =
+        getDaily(assetId, days)
+
+    /**
      * Same as [getDaily] but clamps to the FULL archive length (no MAX_DAYS
      * cap) — used for long FX series (usd/toman, eur/usd) needed to convert
      * historical portfolio values at THEIR point in time.
@@ -55,11 +71,23 @@ interface HistoryApi {
         getDaily(assetId, days)
 
     /**
-     * Intraday points for the market sparkline: the last 24 hours, sorted by
-     * time, values in the asset's NATIVE unit (USD for crypto/fiat/oil/stocks,
-     * toman for tgju assets). Default empty → the UI falls back to a synthetic
-     * shape anchored on the real 24h change; only btc/eth have real hourly
-     * data today (Binance 1h klines).
+     * Cache-first variant of [getDailyMax] (no network) and its background
+     * revalidation twin — used for the long historical FX series so a chart
+     * never blocks on a multi-year archive download.
+     */
+    suspend fun getDailyMaxCached(assetId: String, days: Int): List<Pair<Long, Double>> =
+        getDailyMax(assetId, days)
+
+    suspend fun refreshDailyMax(assetId: String, days: Int): List<Pair<Long, Double>> =
+        getDailyMax(assetId, days)
+
+    /**
+     * Intraday points for the last 24 hours, sorted by time, values in the
+     * asset's NATIVE unit (USD for crypto/fiat/oil/stocks, toman for tgju
+     * assets). Real sources: Binance 1h klines (btc/eth), Yahoo 5m chart
+     * (stocks/oil), and the tgju today-tick tape for usd/gold18/coin/eur/
+     * gbp/ayar (last daily close anchor + every real tick + live anchor).
+     * Default empty → the UI falls back to its honest empty state.
      */
     suspend fun getIntraday24h(assetId: String): List<Pair<Long, Double>> = emptyList()
 }
@@ -73,27 +101,241 @@ class RealHistoryApi(
     private val tgju: TgjuHistoryApi? = null,
     private val talagram: TalagramApi? = null,
     private val disk: HistoryDiskCache? = null,
+    /**
+     * Last known live price in the asset's NATIVE unit (v7.6): used as the
+     * right-edge anchor of real 1D charts. Defaults to null (no anchor).
+     */
+    private val livePrice: (String) -> Double? = { null },
 ) : HistoryApi {
 
     /** Per (assetId,limit) in-memory cache — survives config changes, not process death. */
-    private val mem = HashMap<String, Pair<Long, List<Pair<Long, Double>>>>()
+    private val mem = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Pair<Long, Double>>>>()
+
+    /** One day in ms — the delta sync overlap unit. */
+    private val DAY_MS = 24L * 60L * 60L * 1000L
+
+    private fun cacheKey(assetId: String, limit: Int) = "$assetId:$limit"
+
+    /** Fresh memory copy (inside TTL), or null. */
+    private fun memFresh(assetId: String, limit: Int): List<Pair<Long, Double>>? {
+        val (ts, series) = mem[cacheKey(assetId, limit)] ?: return null
+        return series.takeIf {
+            it.isNotEmpty() && System.currentTimeMillis() - ts < CACHE_TTL_MS
+        }
+    }
+
+    /** Best memory copy regardless of age, or null. */
+    private fun memAny(assetId: String, limit: Int): List<Pair<Long, Double>>? =
+        mem[cacheKey(assetId, limit)]?.second?.takeIf { it.isNotEmpty() }
+
+    private fun diskGet(assetId: String, limit: Int): List<Pair<Long, Double>> =
+        try {
+            disk?.get(assetId, limit) ?: emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+    /** Best locally-available series, no network: memory (any age) → disk. */
+    private fun localOnly(assetId: String, limit: Int): List<Pair<Long, Double>> =
+        memAny(assetId, limit) ?: diskGet(assetId, limit)
+
+    /**
+     * Network refresh of one cached series: success updates memory + disk;
+     * empty/failed reads fall back to the last good copy (memory → disk),
+     * however old. Never throws.
+     *
+     * v7.6 delta sync: when a [delta] fetcher is provided AND a local series
+     * exists, only rows newer than the cached tip are fetched and merged by
+     * timestamp (delta wins on overlap) — the full archive is not
+     * re-downloaded. Cold cache or delta failure falls back to [fresh].
+     * [window] re-applies the same trailing-window cut the full fetch
+     * applies so merged series match full-fetch semantics exactly.
+     */
+    private suspend fun networkRefresh(
+        assetId: String,
+        limit: Int,
+        fresh: suspend () -> List<Pair<Long, Double>>,
+        delta: (suspend (sinceTs: Long) -> List<Pair<Long, Double>>)? = null,
+        window: (List<Pair<Long, Double>>) -> List<Pair<Long, Double>> = { it },
+    ): List<Pair<Long, Double>> {
+        val old = localOnly(assetId, limit)
+        val result = try {
+            if (delta != null && old.isNotEmpty()) {
+                val since = old.maxOf { it.first }
+                val d = delta(since)
+                if (d.isNotEmpty()) window(mergeByTimestamp(old, d))
+                else old // Nothing new on the source: keep the cached series.
+            } else {
+                fresh()
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (result.isNotEmpty()) {
+            // `old` (the delta no-op) is already in mem+disk — no rewrite.
+            if (result !== old) {
+                mem[cacheKey(assetId, limit)] = System.currentTimeMillis() to result
+                try {
+                    disk?.put(assetId, limit, result)
+                } catch (_: Exception) {
+                }
+            }
+            return result
+        }
+        return old
+    }
+
+    /**
+     * Per-source incremental fetcher for the delta sync, or null when the
+     * source has no cheap delta form (Yahoo, CoinGecko, Frankfurter, TSETMC
+     * daily list) — those keep the full refresh.
+     */
+    private fun deltaFor(assetId: String): (suspend (Long) -> List<Pair<Long, Double>>)? =
+        when (assetId.lowercase()) {
+            "btc" -> { since -> cryptoDelta("BTCUSDT", since) }
+            "eth" -> { since -> cryptoDelta("ETHUSDT", since) }
+            "usd" -> { since -> tgjuDelta(TgjuHistoryApi.SLUG_USD, since) }
+            "gold18" -> { since -> tgjuDelta(TgjuHistoryApi.SLUG_GOLD18, since) }
+            "coin" -> { since -> tgjuDelta(TgjuHistoryApi.SLUG_COIN, since) }
+            "eur" -> { since -> tgjuDelta(TgjuHistoryApi.SLUG_EUR, since) }
+            "gbp" -> { since -> tgjuDelta(TgjuHistoryApi.SLUG_GBP, since) }
+            "ayar" -> { since -> ayarDelta(since) }
+            "kahroba" -> { since -> talagramDelta(since) }
+            else -> null
+        }
+
+    /**
+     * The same trailing-window cut the full fetch applies, so a merged
+     * series is shaped exactly like a fresh full-range fetch: tgju/talagram
+     * feeds use the calendar-day cutoff (TgjuHistory.recent), the rest keep
+     * the last `limit` rows.
+     */
+    private fun windowFor(assetId: String, limit: Int): (List<Pair<Long, Double>>) -> List<Pair<Long, Double>> =
+        when (assetId.lowercase()) {
+            "usd", "gold18", "coin", "eur", "gbp", "ayar", "kahroba" -> { TgjuHistory.recent(it, limit) }
+            else -> { it.takeLast(limit) }
+        }
+
+    /** Pure timestamp merge used by the delta sync: no point is dropped or
+     *  downsampled; on timestamp overlap the fresh delta wins. (Implemented
+     *  by [TgjuHistory.merge]; this alias keeps the call sites readable.) */
+    private fun mergeByTimestamp(
+        old: List<Pair<Long, Double>>,
+        delta: List<Pair<Long, Double>>,
+    ): List<Pair<Long, Double>> =
+        TgjuHistory.merge(primary = delta, fallback = old).sortedBy { it.first }
+
+    /** Binance daily klines newer than [sinceTs] (one overlapping row refetches the still-forming bar). */
+    private suspend fun cryptoDelta(symbol: String, sinceTs: Long): List<Pair<Long, Double>> {
+        val start = (sinceTs - DAY_MS).coerceAtLeast(0L)
+        return try {
+            binance.klines(symbol = symbol, interval = "1d", limit = 10, startTime = start)
+                .mapNotNull { row ->
+                    if (row.size < 5) return@mapNotNull null
+                    val ts = row[0].toLongOrNull() ?: return@mapNotNull null
+                    if (ts < sinceTs - DAY_MS) return@mapNotNull null
+                    val close = row[4].toDoubleOrNull()?.takeIf { v -> v.isFinite() && v > 0.0 }
+                        ?: return@mapNotNull null
+                    ts to close
+                }
+                .sortedBy { it.first }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
+     * TGJU archive delta: the DataTables API returns newest-first with
+     * start/length paging, so the first 5 rows cover anything newer than the
+     * cached tip (at most one full day lands at a time). [TgjuHistory.parse]
+     * converts one payload to (epochMs, close TOMAN), deduped by day.
+     */
+    private suspend fun tgjuDelta(slug: String, sinceTs: Long): List<Pair<Long, Double>> {
+        val api = tgju ?: return emptyList()
+        val raw = try {
+            api.rows(slug = slug, orderDir = "desc", start = 0, length = 5).string()
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        return TgjuHistory.parse(raw).filter { (ts, _) -> ts > sinceTs }
+    }
+
+    /**
+     * TGJU daily delta covering BOTH archive feeds (current slug + legacy
+     * slug), merged by timestamp with the current feed winning — the same
+     * merge rule as the full [ayarDaily] fetch.
+     */
+    private suspend fun ayarDelta(sinceTs: Long): List<Pair<Long, Double>> {
+        val api = tgju ?: return emptyList()
+        suspend fun page(slug: String): List<Pair<Long, Double>> = try {
+            TgjuHistory.parse(api.rows(slug = slug, orderDir = "desc", start = 0, length = 5).string())
+        } catch (_: Exception) {
+            emptyList()
+        }
+        return TgjuHistory.merge(
+            primary = page(TgjuHistoryApi.SLUG_AYAR),
+            fallback = page(TgjuHistoryApi.SLUG_AYAR_LEGACY),
+        ).filter { (ts, _) -> ts > sinceTs }
+    }
+
+    /**
+     * Talagram delta: symbol-archives accepts a unix-second `from`, so ask
+     * for bars from the cached tip (with a 1-day overlap to absorb late
+     * sessions). [TalagramBars.parseCloses] yields (epochMs, close RIAL).
+     */
+    private suspend fun talagramDelta(sinceTs: Long): List<Pair<Long, Double>> {
+        val api = talagram ?: return emptyList()
+        val raw = try {
+            api.bars(
+                ticker = TalagramApi.TICKER_KAHROBA,
+                from = (sinceTs - DAY_MS).coerceAtLeast(0L) / 1000L,
+                to = System.currentTimeMillis() / 1000L,
+                countBack = 30,
+                firstDataRequest = false,
+            ).string()
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        return TalagramBars.parseCloses(raw)
+            .map { (ts, rial) -> ts to rial / TgjuHistory.RIALS_PER_TOMAN }
+            .filter { (ts, _) -> ts > sinceTs - DAY_MS }
+    }
 
     /** Wrap a raw series with the disk cache: success refreshes it, empty/failed
      *  reads fall back to the last good copy (memory → disk), however old. */
     private suspend fun cached(assetId: String, limit: Int, fresh: suspend () -> List<Pair<Long, Double>>): List<Pair<Long, Double>> {
-        val key = "$assetId:$limit"
-        mem[key]?.let { (ts, series) ->
-            if (series.isNotEmpty() && System.currentTimeMillis() - ts < CACHE_TTL_MS) return series
-        }
-        val result = fresh()
-        if (result.isNotEmpty()) {
-            mem[key] = System.currentTimeMillis() to result
-            disk?.put(assetId, limit, result)
-            return result
-        }
-        // fresh failed/empty → memory stale copy, then disk
-        mem[key]?.second?.takeIf { it.isNotEmpty() }?.let { return it }
-        return disk?.get(assetId, limit) ?: emptyList()
+        memFresh(assetId, limit)?.let { return it }
+        return networkRefresh(assetId, limit, fresh, deltaFor(assetId), windowFor(assetId, limit))
+    }
+
+    override suspend fun getDailyCached(assetId: String, days: Int): List<Pair<Long, Double>> {
+        val limit = days.coerceIn(2, MAX_DAYS)
+        return localOnly(assetId, limit)
+    }
+
+    override suspend fun refreshDaily(assetId: String, days: Int): List<Pair<Long, Double>> {
+        val limit = days.coerceIn(2, MAX_DAYS)
+        return networkRefresh(
+            assetId, limit,
+            fresh = { getDailyImplFresh(assetId, limit) },
+            delta = deltaFor(assetId),
+            window = windowFor(assetId, limit),
+        )
+    }
+
+    override suspend fun getDailyMaxCached(assetId: String, days: Int): List<Pair<Long, Double>> {
+        val limit = days.coerceIn(2, 10_000)
+        return localOnly(assetId, limit)
+    }
+
+    override suspend fun refreshDailyMax(assetId: String, days: Int): List<Pair<Long, Double>> {
+        val limit = days.coerceIn(2, 10_000)
+        return networkRefresh(
+            assetId, limit,
+            fresh = { getDailyImplFresh(assetId, limit) },
+            delta = deltaFor(assetId),
+            window = windowFor(assetId, limit),
+        )
     }
 
     override suspend fun getDaily(assetId: String, days: Int): List<Pair<Long, Double>> {
@@ -112,67 +354,165 @@ class RealHistoryApi(
      *  - btc/eth: Binance HOURLY klines (interval "1h", limit 25 → 24 closes)
      *  - stocks + oil (aapl/msft/nvda/tsla/amzn/brent/wti): Yahoo chart with
      *    interval "5m", range "1d" (real 5-minute bars)
-     * Every other asset (tgju-backed) has no free intraday source and returns
-     * an empty list — callers fall back to daily series. Never throws; total
-     * failure = empty list.
+     *  - tgju-backed assets (usd/gold18/coin/eur/gbp/ayar): the REAL
+     *    today-tick tape (v7.6): last daily close anchor + every real
+     *    today-table-data tick + the live-price anchor, assembled by
+     *    [TgjuTodayTicks.assemble1d]. Closed market (empty tape) yields an
+     *    honest flat series at the last known price — never a fabricated
+     *    shape.
+     * Cache-first (v7.6): memory (5-min TTL) → per-asset disk (15-min
+     * TTL) → network. The worker's portfolio-cache pass and the chart
+     * share the same entries, so a chart open never duplicates a fetch
+     * the refresh path already made. Every returned point is kept —
+     * nothing is downsampled. Never throws; total failure = empty list.
      */
     override suspend fun getIntraday24h(assetId: String): List<Pair<Long, Double>> {
         val id = assetId.lowercase()
-        if (id == "btc" || id == "eth") {
-            val symbol = if (id == "btc") "BTCUSDT" else "ETHUSDT"
-            return try {
-                binance.klines(symbol = symbol, interval = "1h", limit = 25)
-                    .mapNotNull { row ->
-                        if (row.size < 5) return@mapNotNull null
-                        val ts = row[0].toLongOrNull() ?: return@mapNotNull null
-                        val close = row[4].toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
-                            ?: return@mapNotNull null
-                        ts to close
-                    }
-                    .sortedBy { it.first }
-                    .takeLast(24)
+        val key = "intraday:$id"
+        val now = System.currentTimeMillis()
+        intradayMem[key]?.let { (ts, series) ->
+            if (series.isNotEmpty() && now - ts < INTRADAY_TTL_MS) return series
+        }
+        // Disk first: a recent worker/app refresh already wrote the
+        // series — the chart paints instantly with zero extra network.
+        val (diskTs, diskSeries) = try {
+            disk?.getWithTs(key, 0) ?: (0L to emptyList())
+        } catch (_: Exception) {
+            0L to emptyList()
+        }
+        if (diskSeries.isNotEmpty() && now - diskTs < INTRADAY_DISK_TTL_MS) {
+            intradayMem[key] = diskTs to diskSeries
+            return diskSeries
+        }
+        val fresh = when {
+            id == "btc" || id == "eth" -> cryptoIntraday(id)
+            YahooApi.symbolFor[id] != null -> yahooIntraday(id)
+            id in TGJU_INTRADAY_IDS -> tgjuIntraday1d(id, now)
+            else -> emptyList()
+        }
+        if (fresh.isNotEmpty()) {
+            intradayMem[key] = now to fresh
+            try {
+                disk?.put(key, 0, fresh)
             } catch (_: Exception) {
-                emptyList()
             }
         }
-        val symbol = YahooApi.symbolFor[id]
-        if (symbol != null) {
-            return try {
-                val raw = yahoo.chart(
-                    url = YahooApi.proxiedChartUrl(symbol),
-                    interval = "5m",
-                    range = "1d",
-                ).string()
-                (YahooChart.parse(raw)?.daily ?: emptyList())
-                    .sortedBy { it.first }
-                    .takeLast(78) // 6.5h trading day @ 5m ≈ 78 bars
-            } catch (_: Exception) {
-                emptyList()
-            }
+        return fresh
+    }
+
+    /** Mem cache for getIntraday24h: (assetId → writeTs to series), 5-min TTL. */
+    private val intradayMem = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Pair<Long, Double>>>>()
+    private val INTRADAY_TTL_MS = 5 * 60_000L
+    /** Disk TTL for per-asset intraday series (cache-first chart opens). */
+    private val INTRADAY_DISK_TTL_MS = 15 * 60_000L
+
+    /** Asset ids with a real tgju today-tick tape for 1D. */
+    private val TGJU_INTRADAY_IDS = setOf("usd", "gold18", "coin", "eur", "gbp", "ayar")
+
+    private suspend fun cryptoIntraday(id: String): List<Pair<Long, Double>> {
+        val symbol = if (id == "btc") "BTCUSDT" else "ETHUSDT"
+        return try {
+            binance.klines(symbol = symbol, interval = "1h", limit = 25)
+                .mapNotNull { row ->
+                    if (row.size < 5) return@mapNotNull null
+                    val ts = row[0].toLongOrNull() ?: return@mapNotNull null
+                    val close = row[4].toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+                        ?: return@mapNotNull null
+                    ts to close
+                }
+                .sortedBy { it.first }
+                .takeLast(24)
+        } catch (_: Exception) {
+            emptyList()
         }
-        return emptyList()
+    }
+
+    private suspend fun yahooIntraday(id: String): List<Pair<Long, Double>> {
+        val symbol = YahooApi.symbolFor[id] ?: return emptyList()
+        return try {
+            val raw = yahoo.chart(
+                url = YahooApi.proxiedChartUrl(symbol),
+                interval = "5m",
+                range = "1d",
+            ).string()
+            (YahooChart.parse(raw)?.daily ?: emptyList())
+                .sortedBy { it.first }
+                .takeLast(78) // 6.5h trading day @ 5m ≈ 78 bars
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
+     * Real 1D for a tgju-backed asset (v7.6): last daily close (from the
+     * local daily cache — no network) anchors the tick tape's scale, every
+     * real today tick is kept verbatim, and the live quote anchors the
+     * right edge. [now] is a parameter so tests can fix the clock.
+     */
+    private suspend fun tgjuIntraday1d(id: String, now: Long): List<Pair<Long, Double>> {
+        val slug = when (id) {
+            "usd" -> TgjuHistoryApi.SLUG_USD
+            "gold18" -> TgjuHistoryApi.SLUG_GOLD18
+            "coin" -> TgjuHistoryApi.SLUG_COIN
+            "eur" -> TgjuHistoryApi.SLUG_EUR
+            "gbp" -> TgjuHistoryApi.SLUG_GBP
+            "ayar" -> TgjuHistoryApi.SLUG_AYAR
+            else -> return emptyList()
+        }
+        val api = tgju ?: return emptyList()
+        // Last daily close from the LOCAL caches only (never a network read
+        // here — the daily refresh path owns the network).
+        val lastClose = lastCloseLocal(id)
+        val raw = try {
+            api.todayTicks(slug = slug).string()
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        val ticks = TgjuTodayTicks.parse(raw, nowMs = now, anchorToman = lastClose)
+        val live = try {
+            livePrice(id)
+        } catch (_: Exception) {
+            null
+        }
+        return TgjuTodayTicks.assemble1d(lastClose, ticks, live, now)
+    }
+
+    /**
+     * Last known daily close from the LOCAL caches only (never network):
+     * probes the limits the app actually caches (detail/prefetch 30d, 90d,
+     * full 365d) and takes the tip of the longest series found.
+     */
+    private fun lastCloseLocal(id: String): Double? {
+        var best: List<Pair<Long, Double>> = emptyList()
+        for (limit in intArrayOf(MAX_DAYS, 90, 30)) {
+            val s = localOnly(id, limit)
+            if (s.size > best.size) best = s
+        }
+        return best.lastOrNull()?.second?.takeIf { it.isFinite() && it > 0.0 }
     }
 
     private suspend fun getDailyImpl(assetId: String, limit: Int): List<Pair<Long, Double>> =
-        cached(assetId, limit) {
-            try {
-                when (assetId.lowercase()) {
-                    "btc", "eth" -> cryptoDaily(assetId, limit)
-                    // Direct Iranian-market fiat (toman-native). See
-                    // iranFiatDaily for the documented cross-rate fallback.
-                    "eur" -> iranFiatDaily(TgjuHistoryApi.SLUG_EUR, limit)
-                    "gbp" -> iranFiatDaily(TgjuHistoryApi.SLUG_GBP, limit)
-                    "brent", "wti", "aapl", "msft", "nvda", "tsla", "amzn" -> yahooDaily(assetId, limit)
-                    "usd" -> tgjuDaily(TgjuHistoryApi.SLUG_USD, limit)
-                    "gold18" -> tgjuDaily(TgjuHistoryApi.SLUG_GOLD18, limit)
-                    "coin" -> tgjuDaily(TgjuHistoryApi.SLUG_COIN, limit)
-                    "ayar" -> ayarDaily(limit)
-                    "kahroba" -> kahrobaDaily(limit)
-                    else -> emptyList()
-                }
-            } catch (_: Exception) {
-                emptyList()
+        cached(assetId, limit) { getDailyImplFresh(assetId, limit) }
+
+    /** Raw network dispatch without any caching — shared by [cached], [refreshDaily] and [refreshDailyMax]. */
+    private suspend fun getDailyImplFresh(assetId: String, limit: Int): List<Pair<Long, Double>> =
+        try {
+            when (assetId.lowercase()) {
+                "btc", "eth" -> cryptoDaily(assetId, limit)
+                // Direct Iranian-market fiat (toman-native). See
+                // iranFiatDaily for the documented cross-rate fallback.
+                "eur" -> iranFiatDaily(TgjuHistoryApi.SLUG_EUR, limit)
+                "gbp" -> iranFiatDaily(TgjuHistoryApi.SLUG_GBP, limit)
+                "brent", "wti", "aapl", "msft", "nvda", "tsla", "amzn" -> yahooDaily(assetId, limit)
+                "usd" -> tgjuDaily(TgjuHistoryApi.SLUG_USD, limit)
+                "gold18" -> tgjuDaily(TgjuHistoryApi.SLUG_GOLD18, limit)
+                "coin" -> tgjuDaily(TgjuHistoryApi.SLUG_COIN, limit)
+                "ayar" -> ayarDaily(limit)
+                "kahroba" -> kahrobaDaily(limit)
+                else -> emptyList()
             }
+        } catch (_: Exception) {
+            emptyList()
         }
     // ---------- crypto: Binance klines → CoinGecko market_chart ----------
 
@@ -392,7 +732,11 @@ class RealHistoryApi(
             ctx: android.content.Context? = null,
         ): RealHistoryApi {
             val moshi = Moshi.Builder().build()
-            val client = OkHttpClient.Builder()
+            // Shared app networking stack (v7.6): one dispatcher + connection
+            // pool for every source, so TLS/keep-alive is reused instead of
+            // re-negotiated per module. Custom timeouts are honored by
+            // deriving from the shared client (same pool + dispatcher).
+            val client = com.pouya.portfolio.core.network.AppHttp.client.newBuilder()
                 .connectTimeout(connectTimeoutSec, TimeUnit.SECONDS)
                 .readTimeout(readTimeoutSec, TimeUnit.SECONDS)
                 .build()
@@ -410,8 +754,33 @@ class RealHistoryApi(
                 tgju = TgjuHistoryApi.make(client),
                 talagram = TalagramApi.make(client),
                 disk = ctx?.let { HistoryDiskCache(it) },
+                // Live-price anchor for real 1D charts (v7.6): the last
+                // snapshot's price in the asset's native unit, read from the
+                // widget cache RealMarketFetcher already maintains — no new
+                // networking, no new storage.
+                livePrice = { assetId ->
+                    ctx?.let { c ->
+                        try {
+                            val cache = c.getSharedPreferences(
+                                "asset_widget_cache",
+                                android.content.Context.MODE_PRIVATE,
+                            )
+                            val irtNative = assetId.lowercase() in IRT_NATIVE_IDS_1D
+                            val key = (if (irtNative) "price_irt_" else "price_usd_") + assetId.lowercase()
+                            cache.getString(key, null)?.toDoubleOrNull()
+                                ?.takeIf { it.isFinite() && it > 0.0 }
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                },
             )
         }
+
+        /** Assets whose live quote (and 1D series) is toman-native. */
+        private val IRT_NATIVE_IDS_1D = setOf(
+            "usd", "eur", "gbp", "gold18", "coin", "ayar", "kahroba",
+        )
     }
 }
 
@@ -421,32 +790,82 @@ class RealHistoryApi(
  * Purpose: tgju rate-limits bursts; when a refresh fails the chart must
  * still show the last good data instead of "No history yet".
  */
+/**
+ * File-per-key JSON disk cache of daily series (v7.6 perf batch).
+ *
+ * The old implementation kept every series as one big string inside
+ * SharedPreferences ("history_cache"): EACH put rewrote the whole prefs XML,
+ * which grew to megabytes and stalled the UI thread on apply(). Now every
+ * key gets its own file under filesDir/history_cache/, written atomically
+ * (temp file + rename) so a crash can never leave a half-written series.
+ *
+ * Format per file is unchanged: {"ts":<writeMs>,"series":[[t,v],...]}.
+ * Legacy SharedPreferences entries are migrated once (lazily, on first
+ * access): each entry is written to its file and then deleted from the
+ * prefs. Key semantics ("v2:<asset>:<limit>") and the get/getWithTs/put
+ * behavior are preserved, including tolerance for legacy bare-array
+ * entries.
+ */
 class HistoryDiskCache(private val ctx: android.content.Context) {
-    private val prefs = ctx.getSharedPreferences("history_cache", android.content.Context.MODE_PRIVATE)
+    private val dir = java.io.File(ctx.filesDir, "history_cache").apply { mkdirs() }
+    private val migrated = java.util.concurrent.atomic.AtomicBoolean(false)
 
-    fun get(assetId: String, limit: Int): List<Pair<Long, Double>> {
+    fun get(assetId: String, limit: Int): List<Pair<Long, Double>> =
+        getWithTs(assetId, limit).second
+
+    /**
+     * The cached series plus its write timestamp (epoch ms). Legacy v2
+     * entries were written as a bare array with no timestamp — they report
+     * 0 and are treated as stale-but-usable, never discarded.
+     */
+    fun getWithTs(assetId: String, limit: Int): Pair<Long, List<Pair<Long, Double>>> {
+        migrateOnce()
         return try {
-            val raw = prefs.getString(key(assetId, limit), null) ?: return emptyList()
-            val arr = org.json.JSONArray(raw)
-            val out = ArrayList<Pair<Long, Double>>(arr.length())
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONArray(i)
-                val t = o.getLong(0)
-                val v = o.getDouble(1)
-                if (v > 0.0 && t > 0) out.add(t to v)
+            val f = fileFor(assetId, limit)
+            if (!f.exists()) return 0L to emptyList()
+            val raw = f.readText()
+            if (raw.startsWith("{")) {
+                // Current format: {"ts":<writeMs>,"series":[[t,v],...]}
+                val obj = org.json.JSONObject(raw)
+                obj.optLong("ts", 0L) to readSeries(obj.getJSONArray("series"))
+            } else {
+                // Legacy v2 bare array — no timestamp; still usable.
+                0L to readSeries(org.json.JSONArray(raw))
             }
-            out
         } catch (_: Exception) {
-            emptyList()
+            0L to emptyList()
         }
+    }
+
+    private fun readSeries(arr: org.json.JSONArray): List<Pair<Long, Double>> {
+        val out = ArrayList<Pair<Long, Double>>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONArray(i)
+            val t = o.getLong(0)
+            val v = o.getDouble(1)
+            if (v > 0.0 && t > 0) out.add(t to v)
+        }
+        return out
     }
 
     fun put(assetId: String, limit: Int, series: List<Pair<Long, Double>>) {
         if (series.isEmpty()) return
+        migrateOnce()
         try {
             val arr = org.json.JSONArray()
             series.forEach { (t, v) -> arr.put(org.json.JSONArray().put(t).put(v)) }
-            prefs.edit().putString(key(assetId, limit), arr.toString()).apply()
+            val obj = org.json.JSONObject()
+                .put("ts", System.currentTimeMillis())
+                .put("series", arr)
+            // Atomic write: temp file + rename, so readers never see a
+            // half-written series.
+            val target = fileFor(assetId, limit)
+            val tmp = java.io.File(dir, target.name + ".tmp")
+            tmp.writeText(obj.toString())
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
         } catch (_: Exception) {
         }
     }
@@ -459,4 +878,51 @@ class HistoryDiskCache(private val ctx: android.content.Context) {
      * (~1e5x wrong). Bumping invalidates the whole cache once.
      */
     private fun key(assetId: String, limit: Int) = "v2:${assetId.lowercase()}:$limit"
+
+    /** One file per key; the key alphabet is restricted so this is safe. */
+    private fun fileFor(assetId: String, limit: Int): java.io.File {
+        val safe = key(assetId, limit).replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        return java.io.File(dir, "$safe.json")
+    }
+
+    /**
+     * One-time migration from the legacy SharedPreferences store: every
+     * entry is copied to its file and then removed from the prefs, so the
+     * old XML shrinks back to nothing. Runs lazily on first cache access
+     * (not in the constructor) to keep app start fast.
+     */
+    private fun migrateOnce() {
+        if (!migrated.compareAndSet(false, true)) return
+        try {
+            val prefs = ctx.getSharedPreferences("history_cache", android.content.Context.MODE_PRIVATE)
+            val all = prefs.all
+            if (all.isEmpty()) return
+            val editor = prefs.edit()
+            var moved = 0
+            for ((k, v) in all) {
+                val raw = v as? String ?: continue
+                if (raw.isBlank()) continue
+                try {
+                    // Same sanitization as fileFor(): the stored "v2:.." key
+                    // maps to exactly the file put()/get() would use.
+                    val safe = k.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+                    val target = java.io.File(dir, "$safe.json")
+                    if (!target.exists()) {
+                        val tmp = java.io.File(dir, target.name + ".tmp")
+                        tmp.writeText(raw)
+                        if (!tmp.renameTo(target)) {
+                            tmp.copyTo(target, overwrite = true)
+                            tmp.delete()
+                        }
+                    }
+                    editor.remove(k)
+                    moved++
+                } catch (_: Exception) {
+                }
+            }
+            editor.apply()
+            android.util.Log.d("HistoryDiskCache", "migrated $moved legacy entries to files")
+        } catch (_: Exception) {
+        }
+    }
 }

@@ -11,6 +11,7 @@ import com.pouya.portfolio.core.ui.Assets
 import com.pouya.portfolio.core.ui.MarketRegistry
 import com.pouya.portfolio.core.ui.UiAsset
 import com.pouya.portfolio.core.util.CurrencyConverter
+import com.pouya.portfolio.data.HistoryPrefetch
 import com.pouya.portfolio.feature.portfolio.HistoryChartBridge
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -53,7 +54,10 @@ data class MarketUiState(
  * (fed by [MarketRefreshWorker] every 15 min) plus manual [refresh].
  * Manual ViewModel factory, no Hilt.
  */
-class MarketViewModel(private val store: SettingsStore) : ViewModel() {
+class MarketViewModel(
+    private val store: SettingsStore,
+    private val appContext: Context,
+) : ViewModel() {
 
     private val loading = MutableStateFlow(false)
     private val offline = MutableStateFlow(false)
@@ -144,6 +148,10 @@ class MarketViewModel(private val store: SettingsStore) : ViewModel() {
                     store.saveSnapshot(fresh)
                     store.setRates(fresh.usdToIrt, fresh.eurToUsd)
                     offline.value = false
+                    // Warm the 1M history cache in the background (gap-fill
+                    // only) — never blocks the refresh UI; the low-priority
+                    // 1W/1Y pass for held assets follows once 1M is warm.
+                    HistoryPrefetch.launch(appContext)
                 } else {
                     offline.value = true
                 }
@@ -234,6 +242,9 @@ class MarketViewModel(private val store: SettingsStore) : ViewModel() {
 @Suppress("UNCHECKED_CAST")
 class MarketViewModelFactory(private val app: Context) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
-        return MarketViewModel(SettingsStore.get(app.applicationContext)) as T
+        return MarketViewModel(
+            SettingsStore.get(app.applicationContext),
+            app.applicationContext,
+        ) as T
     }
 }
