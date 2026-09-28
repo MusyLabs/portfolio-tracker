@@ -66,6 +66,16 @@
                 android:resource="@xml/balance_widget_info" />
         </receiver>
 
+        <!-- Option B glass: re-capture the blurred wallpaper background only
+             when the wallpaper actually changes (never on a timer). -->
+        <receiver
+            android:name=".widget.WallpaperChangedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.WALLPAPER_CHANGED" />
+            </intent-filter>
+        </receiver>
+
         <activity
             android:name=".widget.AssetWidgetConfigActivity"
             android:exported="true">

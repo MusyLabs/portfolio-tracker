@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Option B glass chrome (v7.4): composited ON TOP of the blurred-wallpaper
+  bitmap. Same highlight/rim stack as widget_glass_zen, but the base item is
+  only a light readability scrim — the real wallpaper shows through it.
+  Used when the wallpaper blur is available; otherwise the widget falls back
+  to widget_glass_zen (full faux glass). One shared @dimen/widget_corner_radius
+  token, identical radius to every other widget layer.
+-->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Light readability scrim + lit rim (the wallpaper shows through). -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="@dimen/widget_corner_radius" />
+            <solid android:color="#8C121216" />
+            <stroke
+                android:width="1dp"
+                android:color="#59FFFFFF" />
+        </shape>
+    </item>
+    <!-- Diagonal glass sheen -->
+    <item
+        android:left="1dp"
+        android:right="1dp"
+        android:top="1dp"
+        android:bottom="1dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="@dimen/widget_corner_radius" />
+            <gradient
+                android:angle="135"
+                android:startColor="#33FFFFFF"
+                android:centerColor="#0AFFFFFF"
+                android:endColor="#22FFFFFF" />
+        </shape>
+    </item>
+    <!-- Specular top highlight, layer 1: broad soft falloff. -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="@dimen/widget_corner_radius" />
+            <gradient
+                android:angle="270"
+                android:startColor="#30FFFFFF"
+                android:centerColor="#0DFFFFFF"
+                android:endColor="#00FFFFFF" />
+        </shape>
+    </item>
+    <!-- Specular top highlight, layer 2: tight bright edge light. -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="@dimen/widget_corner_radius" />
+            <gradient
+                android:angle="270"
+                android:startColor="#4DFFFFFF"
+                android:centerColor="#14FFFFFF"
+                android:centerY="0.28"
+                android:endColor="#00FFFFFF" />
+        </shape>
+    </item>
+    <!-- Faint bottom shade: glass thickness / depth. -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="@dimen/widget_corner_radius" />
+            <gradient
+                android:angle="90"
+                android:startColor="#1A000000"
+                android:centerColor="#05000000"
+                android:centerY="0.3"
+                android:endColor="#00000000" />
+        </shape>
+    </item>
+</layer-list>

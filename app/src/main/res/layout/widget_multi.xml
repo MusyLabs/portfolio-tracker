@@ -2,18 +2,33 @@
 <!--
   Zen x iOS multi-asset widget (v7.3, Concept 3): fixed trio gold18 / ayar /
   usd, each row = micro letterspaced name + thin price (tabular) + 24h %,
-  hairline dividers, currency footer. Liquid-glass background, one shared
-  corner-radius token. Tap zones: body = refresh, currency label = currency
-  picker for this instance. RemoteViews-safe views/attrs only.
+  hairline dividers, currency footer. Option B wallpaper-blur glass (v7.4):
+  blurred-wallpaper bitmap + chrome highlights, faux-glass fallback.
+  One shared corner-radius token. Tap zones: body = refresh, currency label
+  = currency picker for this instance. RemoteViews-safe views/attrs only.
 -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_multi_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_glass_zen"
-    android:layoutDirection="ltr"
-    android:orientation="vertical"
-    android:padding="14dp">
+    android:layoutDirection="ltr">
+
+    <!-- Option B glass: blurred-wallpaper bitmap baked by WidgetGlass;
+         hidden when no static wallpaper is available (faux-glass fallback). -->
+    <ImageView
+        android:id="@+id/widget_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/widget_content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_glass_zen"
+        android:orientation="vertical"
+        android:padding="14dp">
 
     <!-- Row 1 -->
     <LinearLayout
@@ -203,4 +218,6 @@
             android:textSize="10sp" />
     </LinearLayout>
 
-</LinearLayout>
+    </LinearLayout>
+
+</FrameLayout>

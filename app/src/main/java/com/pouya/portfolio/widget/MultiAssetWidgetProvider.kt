@@ -154,6 +154,8 @@ class MultiAssetWidgetProvider : AppWidgetProvider() {
             )
 
             val views = RemoteViews(context.packageName, R.layout.widget_multi)
+            // Option B glass: blurred-wallpaper background (or faux fallback).
+            WidgetGlass.applyBackground(context, views, appWidgetId)
             for ((i, assetId) in ASSET_IDS.withIndex()) {
                 bindRow(context, cache, base, assetId, views, NAME_IDS[i], PRICE_IDS[i], PCT_IDS[i])
             }

@@ -7,14 +7,28 @@
   RemoteViews-safe views/attrs only. Sparkline is drawn to a Bitmap in the
   provider from a provider-side local ring buffer (no networking).
 -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_balance_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_glass_zen"
-    android:layoutDirection="ltr"
-    android:orientation="vertical"
-    android:padding="18dp">
+    android:layoutDirection="ltr">
+
+    <!-- Option B glass: blurred-wallpaper bitmap baked by WidgetGlass;
+         hidden when no static wallpaper is available (faux-glass fallback). -->
+    <ImageView
+        android:id="@+id/widget_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/widget_content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_glass_zen"
+        android:orientation="vertical"
+        android:padding="18dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -91,4 +105,6 @@
         android:contentDescription="@string/widget_balance_spark_desc"
         android:scaleType="fitXY" />
 
-</LinearLayout>
+    </LinearLayout>
+
+</FrameLayout>

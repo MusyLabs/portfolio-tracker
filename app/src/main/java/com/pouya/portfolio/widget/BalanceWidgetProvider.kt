@@ -323,6 +323,8 @@ class BalanceWidgetProvider : AppWidgetProvider() {
 
         private fun renderViews(context: Context, appWidgetId: Int): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_balance)
+            // Option B glass: blurred-wallpaper background (or faux fallback).
+            WidgetGlass.applyBackground(context, views, appWidgetId)
             val base = widgetCurrency(context, appWidgetId)
             views.setTextViewText(R.id.widget_balance_currency, base.uppercase(Locale.US))
 

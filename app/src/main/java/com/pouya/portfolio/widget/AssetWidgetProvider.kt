@@ -163,6 +163,8 @@ class AssetWidgetProvider : AppWidgetProvider() {
 
         private fun renderViews(context: Context, appWidgetId: Int): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_asset)
+            // Option B glass: blurred-wallpaper background (or faux fallback).
+            WidgetGlass.applyBackground(context, views, appWidgetId)
             val cache = context.getSharedPreferences(PREFS_CACHE, Context.MODE_PRIVATE)
             val base = widgetCurrency(context, appWidgetId)
 
