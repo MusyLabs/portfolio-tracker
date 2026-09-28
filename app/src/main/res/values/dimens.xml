@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- One shared corner-radius token for EVERY widget size (single, multi,
+         balance). The tall and single widgets must render the same radius. -->
+    <dimen name="widget_corner_radius">28dp</dimen>
+</resources>

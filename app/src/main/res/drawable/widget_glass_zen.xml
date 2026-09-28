@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Zen x iOS Liquid Glass widget background (v7.3, Concept 3).
+     RemoteViews cannot do live backdrop blur, so the glass is approximated:
+     dark-tinted base scrim (deeper than v7.1 for text contrast) +
+     diagonal translucent sheen + bright inner top highlight (glass thickness)
+     + 22%-white edge stroke. One shared @dimen/widget_corner_radius token so
+     every widget size renders the identical radius. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Dark base scrim -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="@dimen/widget_corner_radius" />
+            <solid android:color="#E6141418" />
+            <stroke
+                android:width="1dp"
+                android:color="#38FFFFFF" />
+        </shape>
+    </item>
+    <!-- Diagonal glass sheen -->
+    <item
+        android:left="1dp"
+        android:right="1dp"
+        android:top="1dp"
+        android:bottom="1dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="@dimen/widget_corner_radius" />
+            <gradient
+                android:angle="135"
+                android:startColor="#2EFFFFFF"
+                android:centerColor="#08FFFFFF"
+                android:endColor="#1EFFFFFF" />
+        </shape>
+    </item>
+    <!-- Specular top highlight: bright edge glow fading down -->
+    <item
+        android:left="8dp"
+        android:right="8dp"
+        android:top="1dp"
+        android:bottom="62%">
+        <shape android:shape="rectangle">
+            <corners android:radius="@dimen/widget_corner_radius" />
+            <gradient
+                android:angle="270"
+                android:startColor="#40FFFFFF"
+                android:endColor="#00FFFFFF" />
+        </shape>
+    </item>
+</layer-list>

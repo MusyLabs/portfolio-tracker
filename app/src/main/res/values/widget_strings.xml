@@ -2,4 +2,9 @@
 <resources>
     <string name="asset_widget_label">Asset Price</string>
     <string name="asset_widget_desc">Shows one asset price in the base currency. Tap to refresh.</string>
+    <string name="widget_balance_label">Balance</string>
+    <string name="widget_balance_desc">Shows your total portfolio balance. Tap to refresh, tap the currency to change it.</string>
+    <string name="widget_balance_spark_desc">Balance history sparkline</string>
+    <string name="widget_currency_title">Widget currency</string>
+    <string name="widget_currency_subtitle">Choose the currency for this widget</string>
 </resources>

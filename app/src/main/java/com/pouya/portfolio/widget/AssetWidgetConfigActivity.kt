@@ -7,10 +7,12 @@ import android.os.Bundle
 import android.widget.ArrayAdapter
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.TextView
 
 /**
- * Runs when the user adds a per-asset widget: pick one asset for this instance.
- * Built programmatically (no XML) to keep the widget layout folder One-UI-clean.
+ * Runs when the user adds a per-asset widget: step 1 picks the asset for this
+ * instance, step 2 picks its base currency (USD/EUR/IRT). Built
+ * programmatically (no XML) to keep the widget layout folder One-UI-clean.
  */
 class AssetWidgetConfigActivity : Activity() {
 
@@ -38,7 +40,10 @@ class AssetWidgetConfigActivity : Activity() {
             finish()
             return
         }
+        showAssetStep()
+    }
 
+    private fun showAssetStep() {
         val list = ListView(this).apply {
             adapter = ArrayAdapter(
                 this@AssetWidgetConfigActivity,
@@ -51,6 +56,40 @@ class AssetWidgetConfigActivity : Activity() {
                 // Seed display name so the widget shows it even before first market refresh.
                 getSharedPreferences(AssetWidgetProvider.PREFS_CACHE, MODE_PRIVATE)
                     .edit().putString("name_" + entry.assetId, entry.label).apply()
+                showCurrencyStep()
+            }
+        }
+        setContentView(
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(
+                    list,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                    ),
+                )
+            },
+        )
+    }
+
+    private fun showCurrencyStep() {
+        val title = TextView(this).apply {
+            text = getString(com.pouya.portfolio.R.string.widget_currency_subtitle)
+            textSize = 16f
+            setPadding(32, 48, 32, 24)
+        }
+        val list = ListView(this).apply {
+            adapter = ArrayAdapter(
+                this@AssetWidgetConfigActivity,
+                android.R.layout.simple_list_item_1,
+                CurrencyPickerActivity.CURRENCIES.map { (code, name, _) -> "$code — $name" },
+            )
+            setOnItemClickListener { _, _, position, _ ->
+                val (code, _, _) = CurrencyPickerActivity.CURRENCIES[position]
+                AssetWidgetProvider.saveWidgetCurrency(
+                    this@AssetWidgetConfigActivity, appWidgetId, code,
+                )
                 AssetWidgetProvider.updateOne(this@AssetWidgetConfigActivity, appWidgetId)
                 setResult(
                     RESULT_OK,
@@ -62,6 +101,7 @@ class AssetWidgetConfigActivity : Activity() {
         setContentView(
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
+                addView(title)
                 addView(
                     list,
                     LinearLayout.LayoutParams(

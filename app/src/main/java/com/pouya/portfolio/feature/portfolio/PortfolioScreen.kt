@@ -218,7 +218,11 @@ fun PortfolioScreen(
                                     tx = t,
                                     lang = ui.lang,
                                     base = ui.base,
-                                    onLongPress = { vm.deleteTx(t.record.id) },
+                                    onLongPress = {
+                                        vm.deleteTx(t.record.id)
+                                        // Fresh portfolio data — re-render the Balance widgets.
+                                        com.pouya.portfolio.widget.BalanceWidgetProvider.updateAll(ctx)
+                                    },
                                 )
                             }
                         }

@@ -8,6 +8,7 @@ import com.pouya.portfolio.core.i18n.Lang
 import com.pouya.portfolio.core.i18n.langOf
 import com.pouya.portfolio.core.prefs.SettingsStore
 import com.pouya.portfolio.widget.AssetWidgetProvider
+import com.pouya.portfolio.widget.BalanceWidgetProvider
 import com.pouya.portfolio.widget.MultiAssetWidgetProvider
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -57,6 +58,7 @@ class SettingsViewModel(val store: SettingsStore, private val appCtx: Context? =
                 if (ctx != null) {
                     AssetWidgetProvider.updateAll(ctx)
                     MultiAssetWidgetProvider.updateAll(ctx)
+                    BalanceWidgetProvider.updateAll(ctx)
                 }
             } catch (_: Exception) {
             }

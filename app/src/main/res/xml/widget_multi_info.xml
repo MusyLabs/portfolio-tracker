@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 2x2 cells target; resizable down to 2x1 so it still fits dense grids. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:configure="com.pouya.portfolio.widget.CurrencyPickerActivity"
     android:description="@string/widget_multi_desc"
     android:initialLayout="@layout/widget_multi"
     android:minWidth="180dp"

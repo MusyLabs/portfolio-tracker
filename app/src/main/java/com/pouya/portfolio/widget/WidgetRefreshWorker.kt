@@ -23,6 +23,7 @@ class WidgetRefreshWorker(
         return try {
             AssetWidgetProvider.updateAll(applicationContext)
             MultiAssetWidgetProvider.updateAll(applicationContext)
+            BalanceWidgetProvider.updateAll(applicationContext)
             Result.success()
         } catch (_: Exception) {
             Result.retry()

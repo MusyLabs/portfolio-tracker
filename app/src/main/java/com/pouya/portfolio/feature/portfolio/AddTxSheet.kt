@@ -311,6 +311,8 @@ fun AddTxSheet(
                             ts = System.currentTimeMillis(),
                         )
                         vm.store.addTx(tx)
+                        // Fresh portfolio data — re-render the Balance widgets.
+                        com.pouya.portfolio.widget.BalanceWidgetProvider.updateAll(ctx)
                         onDone()
                     }
                 },

@@ -7,6 +7,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import com.pouya.portfolio.widget.AssetWidgetProvider
+import com.pouya.portfolio.widget.BalanceWidgetProvider
 import com.pouya.portfolio.widget.MultiAssetWidgetProvider
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -40,6 +41,9 @@ class MarketRefreshWorker(
                 }
                 runCatching {
                     MultiAssetWidgetProvider.updateAll(applicationContext)
+                }
+                runCatching {
+                    BalanceWidgetProvider.updateAll(applicationContext)
                 }
             }
             Result.success()
