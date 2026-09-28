@@ -614,3 +614,5 @@ object RealMarketFetcher {
             )
         }
     }
+
+}
