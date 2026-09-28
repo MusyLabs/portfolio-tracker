@@ -139,12 +139,6 @@ class AssetWidgetProvider : AppWidgetProvider() {
             return if (lang == "fa" && asset.fa.isNotBlank()) asset.fa else asset.en
         }
 
-        private fun compactIrt(v: Double): String {
-            val n = v.toLong()
-            val s = "%,d".format(Locale.US, n).replace(",", "٬")
-            return "$s ت"
-        }
-
         private fun refreshPendingIntent(context: Context, appWidgetId: Int): PendingIntent {
             val i = Intent(context, AssetWidgetProvider::class.java).apply {
                 action = ACTION_REFRESH
@@ -186,15 +180,15 @@ class AssetWidgetProvider : AppWidgetProvider() {
                     val u2i = cache.getString("usd_to_irt", "0")?.toDoubleOrNull() ?: 0.0
                     val e2u = cache.getString("eur_to_usd", "0")?.toDoubleOrNull() ?: 0.0
                     val converted = CurrencyConverter.convert(priceUsd, "USD", base, u2i, e2u)
+                    // Raw number only — no symbols; currency is the corner label.
                     views.setTextViewText(
                         R.id.widget_price,
-                        if (base.equals("IRT", ignoreCase = true)) compactIrt(converted)
-                        else PriceFormatter.format(converted, base, persian = false),
+                        PriceFormatter.formatBare(converted, base),
                     )
                 } else {
                     views.setTextViewText(R.id.widget_price, "—")
                 }
-                val pct = cache.getString("pct24_$assetId", null)?.toDoubleOrNull()
+                val pct = WidgetFormat.pctForCurrency(cache, assetId, base)
                 if (pct != null) {
                     val sign = if (pct >= 0) "+" else "−"
                     views.setTextViewText(

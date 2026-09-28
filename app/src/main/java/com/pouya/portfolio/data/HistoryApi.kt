@@ -25,7 +25,13 @@ import java.util.concurrent.TimeUnit
  *
  * Sources per asset class:
  * - btc/eth       → Binance klines (1d close) → CoinGecko market_chart fallback
- * - eur/gbp       → Frankfurter time-series (ECB reference rates)
+ * - eur/gbp       → TGJU DataTables archive (price_eur/price_gbp, day-close,
+ *                   rial → toman): the DIRECT Iranian-market price. Pouya's
+ *                   correction 2026-09-29: the old Frankfurter cross-rate
+ *                   (EUR/USD × USD/IRT) assumed no-arbitrage; in Iran's
+ *                   market EUR/GBP carry their own premium/discount.
+ *                   Frankfurter survives only inside the documented
+ *                   cold-cache cross-rate fallback.
  * - oil/US stocks → Yahoo Finance chart via reader proxy (1d bars)
  * - usd/gold18/coin → TGJU DataTables archive (day-close, rial → toman)
  * - ayar          → TGJU merge (gc3 legacy series + ime_fund_ayar) with a
@@ -152,7 +158,10 @@ class RealHistoryApi(
             try {
                 when (assetId.lowercase()) {
                     "btc", "eth" -> cryptoDaily(assetId, limit)
-                    "eur", "gbp" -> fiatDaily(assetId, limit)
+                    // Direct Iranian-market fiat (toman-native). See
+                    // iranFiatDaily for the documented cross-rate fallback.
+                    "eur" -> iranFiatDaily(TgjuHistoryApi.SLUG_EUR, limit)
+                    "gbp" -> iranFiatDaily(TgjuHistoryApi.SLUG_GBP, limit)
                     "brent", "wti", "aapl", "msft", "nvda", "tsla", "amzn" -> yahooDaily(assetId, limit)
                     "usd" -> tgjuDaily(TgjuHistoryApi.SLUG_USD, limit)
                     "gold18" -> tgjuDaily(TgjuHistoryApi.SLUG_GOLD18, limit)
@@ -274,10 +283,57 @@ class RealHistoryApi(
         return TgjuHistory.recent(full, days)
     }
 
-    // ---------- fiat: Frankfurter (ECB), EUR base ----------
+    // ---------- fiat: direct Iranian series (Frankfurter only in the fallback) ----------
 
-    private suspend fun fiatDaily(assetId: String, days: Int): List<Pair<Long, Double>> {
-        val target = assetId.uppercase()
+    /**
+     * Direct Iranian-market fiat history (TOMAN-native): the tgju
+     * DataTables archive for [slug] (price_eur / price_gbp), newest [days]
+     * points. This is the REAL Iranian price — the old Frankfurter
+     * cross-rate (EUR/USD × USD/IRT) is NOT used here.
+     *
+     * FALLBACK — exactly when it kicks in: only when the tgju archive
+     * returns NOTHING on a cold cache (no usable rows AND no memory/disk
+     * copy — the cached() wrapper above already prefers the last good
+     * copy). It never patches gaps: missing days inside a working series
+     * forward-fill from the direct series itself downstream. The fallback
+     * assumes no-arbitrage and therefore drops the real Iranian
+     * premium/discount — strictly worse than the direct series, kept only
+     * so a broken endpoint can't blank the chart on first install.
+     */
+    private suspend fun iranFiatDaily(slug: String, days: Int): List<Pair<Long, Double>> {
+        val direct = tgjuDaily(slug, days)
+        if (direct.isNotEmpty()) return direct
+        return crossRateFiatFallback(slug, days)
+    }
+
+    /**
+     * Last-resort cross-rate (see [iranFiatDaily] for when it kicks in):
+     * Frankfurter USD-per-unit × tgju USD/IRT, joined per calendar day
+     * with USD/IRT forward-filled to each ECB date. Values are toman.
+     */
+    private suspend fun crossRateFiatFallback(slug: String, days: Int): List<Pair<Long, Double>> {
+        val unit = if (slug == TgjuHistoryApi.SLUG_GBP) "gbp" else "eur"
+        val usdPerUnit = fiatUsdRates(unit, days)
+        if (usdPerUnit.isEmpty()) return emptyList()
+        val usdToman = tgjuDaily(TgjuHistoryApi.SLUG_USD, days + 8)
+        if (usdToman.isEmpty()) return emptyList()
+        var j = 0
+        var last: Double? = null
+        val out = ArrayList<Pair<Long, Double>>(usdPerUnit.size)
+        for ((ts, rate) in usdPerUnit) {
+            while (j < usdToman.size && usdToman[j].first <= ts) {
+                last = usdToman[j].second
+                j++
+            }
+            val u2i = last
+            if (u2i != null && u2i > 0.0) out.add(ts to rate * u2i)
+        }
+        return out
+    }
+
+    /** Frankfurter (ECB) USD-per-unit series for eur/gbp. Unit = USD. */
+    private suspend fun fiatUsdRates(unit: String, days: Int): List<Pair<Long, Double>> {
+        val target = unit.uppercase()
         val end = LocalDate.now(ZoneOffset.UTC)
         val start = end.minusDays((days + 4).toLong()) // ECB skips weekends/holidays
         val series = try {
@@ -395,5 +451,12 @@ class HistoryDiskCache(private val ctx: android.content.Context) {
         }
     }
 
-    private fun key(assetId: String, limit: Int) = "${assetId.lowercase()}:$limit"
+    /**
+     * v2 (2026-09-29): eur/gbp history switched from Frankfurter
+     * USD-per-unit to the direct Iranian-market toman series (tgju
+     * price_eur/price_gbp). The old "eur:<days>" entries hold USD values;
+     * without a version bump the new code would read them as toman
+     * (~1e5x wrong). Bumping invalidates the whole cache once.
+     */
+    private fun key(assetId: String, limit: Int) = "v2:${assetId.lowercase()}:$limit"
 }

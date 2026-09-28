@@ -69,6 +69,13 @@ private suspend fun historyGetDailyMax(assetId: String, days: Int): List<Pair<Lo
         emptyList()
     }
 
+private suspend fun historyGetIntraday(assetId: String): List<Pair<Long, Double>> =
+    try {
+        HistoryChartBridge.api?.getIntraday24h(assetId) ?: emptyList()
+    } catch (_: Exception) {
+        emptyList()
+    }
+
 private fun chartDateFmt(fa: Boolean): SimpleDateFormat =
     SimpleDateFormat(
         "MMM d",
@@ -92,7 +99,7 @@ fun PortfolioHistoryChart(
     holdings: List<Holding>,
     base: String,
     usdToIrt: Double,
-    eurToUsd: Double,
+    eurToIrt: Double,
     lang: Lang,
     days: Int = 30,
     onScrubValue: (Double?) -> Unit,
@@ -100,13 +107,20 @@ fun PortfolioHistoryChart(
     val fa = lang == Lang.FA
     var loading by remember { mutableStateOf(true) }
     var points by remember { mutableStateOf<List<Pair<Long, Double>>>(emptyList()) }
+    var intradayMissing by remember { mutableStateOf(false) }
     val onScrub = rememberUpdatedState(onScrubValue)
 
     val amountsKey = remember(holdings) {
         holdings.filter { it.amount > 1e-9 }.map { it.asset.id to it.amount }
     }
-    LaunchedEffect(days, amountsKey, base, usdToIrt, eurToUsd) {
+    // Structural fingerprint of the live per-holding values: the anchored
+    // right edge must track price updates even when amounts/FX don't move.
+    val totalsKey = remember(holdings) {
+        holdings.map { it.asset.id to (it.valueBase ?: 0.0) }
+    }
+    LaunchedEffect(days, amountsKey, totalsKey, base, usdToIrt, eurToIrt) {
         loading = true
+        intradayMissing = false
         try {
             if (amountsKey.isEmpty()) {
                 points = emptyList()
@@ -115,7 +129,20 @@ fun PortfolioHistoryChart(
                     amountsKey.map { (id, amt) ->
                         async {
                             val hist = try {
-                                historyGetDaily(id, days)
+                                // 1D = real intraday bars ONLY (Binance hourly
+                                // / Yahoo 5-minute). Fewer than 3 real points
+                                // is not a chart — the old "last two daily
+                                // closes" fallback drew a fake perfectly-
+                                // straight diagonal. A holding without an
+                                // intraday source contributes nothing here.
+                                if (days == 1) {
+                                    val intra = historyGetIntraday(id)
+                                        .filter { it.second.isFinite() && it.second >= 0.0 }
+                                        .sortedBy { it.first }
+                                    if (intra.size >= 3) intra else emptyList()
+                                } else {
+                                    historyGetDaily(id, days)
+                                }
                             } catch (_: Exception) {
                                 emptyList()
                             }
@@ -124,21 +151,40 @@ fun PortfolioHistoryChart(
                         }
                     }.awaitAll()
                 }
-                // Historical FX for converting toman-native assets at THEIR time:
-                // tgju 'usd' toman archive + Frankfurter EUR/USD timeseries.
-                val usdTomanHist = try {
-                    historyGetDailyMax("usd", 3650)
-                } catch (_: Exception) {
-                    emptyList()
+                // 1D honesty: if ANY holding has no intraday source, the
+                // merged series would silently drop that holding and fake a
+                // partial portfolio — show the empty state instead.
+                if (days == 1 && per.any { it.second.second.isEmpty() }) {
+                    intradayMissing = true
+                    points = emptyList()
+                } else {
+                    // Historical FX for converting toman-native assets at THEIR time:
+                    // tgju 'usd' toman archive + DIRECT Iranian 'eur' toman
+                    // archive (price_eur) — never global EUR/USD × USD/IRT.
+                    val usdTomanHist = try {
+                        historyGetDailyMax("usd", 3650)
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    val eurIrtHist = try {
+                        historyGetDailyMax("eur", 3650)
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    points = buildSeries(
+                        per, base, usdTomanHist, eurIrtHist, usdToIrt, eurToIrt,
+                    ).let { built ->
+                        // Anchor the right edge to the LIVE total (same math as
+                        // the header: holdings × current quotes in the base
+                        // currency). The archive's last daily close can lag the
+                        // live price by a day, which used to make the scrubbed
+                        // last point disagree with the header — now they match.
+                        val liveTotal = holdings.sumOf { it.valueBase ?: 0.0 }
+                        if (built.size >= 2 && liveTotal > 0.0) {
+                            built + (System.currentTimeMillis() to liveTotal)
+                        } else built
+                    }
                 }
-                val eurUsdHist = try {
-                    historyGetDailyMax("eur", 3650)
-                } catch (_: Exception) {
-                    emptyList()
-                }
-                points = buildSeries(
-                    per, base, usdTomanHist, eurUsdHist, usdToIrt, eurToUsd,
-                )
             }
         } catch (_: Exception) {
             points = emptyList()
@@ -169,7 +215,10 @@ fun PortfolioHistoryChart(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = Strings.s(Strings.EMPTY_HISTORY, lang),
+                text = Strings.s(
+                    if (intradayMissing) Strings.NO_INTRADAY else Strings.EMPTY_HISTORY,
+                    lang,
+                ),
                 style = TextStyle(fontSize = 12.sp, color = ZenMuted).tnum(),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

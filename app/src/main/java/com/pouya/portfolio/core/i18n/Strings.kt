@@ -43,6 +43,7 @@ object Strings {
     const val EMPTY_PORTFOLIO_HINT = "emptyPortfolioHint"
     const val ADD_FIRST_ASSET = "addFirstAsset"
     const val EMPTY_HISTORY = "emptyHistory"
+    const val NO_INTRADAY = "noIntraday"
     const val USD = "usd"
     const val EUR = "eur"
     const val IRT = "irt"
@@ -117,6 +118,7 @@ object Strings {
         EMPTY_PORTFOLIO_HINT to "اولین تراکنش را ثبت کن تا ارزش کل، سود/زیان و سهم دارایی‌ها همین‌جا ساخته شود",
         ADD_FIRST_ASSET to "افزودن اولین دارایی",
         EMPTY_HISTORY to "تاریخچه‌ای وجود ندارد",
+        NO_INTRADAY to "دادهٔ درون‌روزی برای این دارایی موجود نیست",
         USD to "دلار",
         EUR to "یورو",
         IRT to "تومان",
@@ -192,6 +194,7 @@ object Strings {
         EMPTY_PORTFOLIO_HINT to "Add your first transaction to build total value, P&L and asset allocation here",
         ADD_FIRST_ASSET to "Add first asset",
         EMPTY_HISTORY to "No history yet",
+        NO_INTRADAY to "No intraday data for this asset",
         USD to "Dollar",
         EUR to "Euro",
         IRT to "Toman",

@@ -143,12 +143,6 @@ class MultiAssetWidgetProvider : AppWidgetProvider() {
             return if (lang == "fa" && asset.fa.isNotBlank()) asset.fa else asset.en
         }
 
-        private fun compactIrt(v: Double): String {
-            val n = v.toLong()
-            val s = "%,d".format(Locale.US, n).replace(",", "٬")
-            return "$s ت"
-        }
-
         private fun updateWidget(
             context: Context,
             mgr: AppWidgetManager,
@@ -202,7 +196,7 @@ class MultiAssetWidgetProvider : AppWidgetProvider() {
             pctId: Int,
         ) {
             val usd = cache.getString("price_usd_$assetId", null)?.toDoubleOrNull()
-            val pct = cache.getString("pct24_$assetId", null)?.toDoubleOrNull()
+            val pct = WidgetFormat.pctForCurrency(cache, assetId, base)
             val directIrt = cache.getString("price_irt_$assetId", null)?.toDoubleOrNull()
                 ?.takeIf { it > 0.0 }
             val usdToIrt = cache.getString("usd_to_irt", null)?.toDoubleOrNull() ?: 0.0
@@ -230,8 +224,8 @@ class MultiAssetWidgetProvider : AppWidgetProvider() {
             }
             views.setTextViewText(
                 priceId,
-                if (base.equals("IRT", ignoreCase = true)) compactIrt(converted)
-                else PriceFormatter.format(converted, base, persian = false),
+                // Raw number only — no symbols; currency is the corner label.
+                PriceFormatter.formatBare(converted, base),
             )
 
             if (pct == null) {

@@ -219,7 +219,11 @@ fun AssetDetailScreen(
                     ) {
                         Text(
                             text = Strings.s(
-                                if (ui.failed) Strings.HISTORY_ERROR else Strings.EMPTY_HISTORY,
+                                when {
+                                    ui.failed -> Strings.HISTORY_ERROR
+                                    ui.noIntraday -> Strings.NO_INTRADAY
+                                    else -> Strings.EMPTY_HISTORY
+                                },
                                 ui.lang,
                             ),
                             style = ZenType.Body,

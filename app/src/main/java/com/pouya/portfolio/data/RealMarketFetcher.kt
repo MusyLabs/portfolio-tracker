@@ -524,16 +524,38 @@ object RealMarketFetcher {
             val cache = ctx.getSharedPreferences("asset_widget_cache", Context.MODE_PRIVATE)
             val ed = cache.edit()
             val byId = snap.quotes.associateBy { it.id }
+            // 24h % of the FX pairs themselves, in toman terms (both are
+            // IRT-native quotes): needed to re-express every asset's 24h %
+            // in the widget's selected currency with historical-FX math.
+            val usdPctT = byId["usd"]?.change24h?.takeIf { it.isFinite() } ?: 0.0
+            val eurPctT = byId["eur"]?.change24h?.takeIf { it.isFinite() } ?: 0.0
             for (asset in Assets.all) {
                 val q = byId[asset.id]
                 ed.putString("name_" + asset.id, asset.fa)
                 if (q != null) {
                     ed.putString("price_usd_" + asset.id, q.priceUsd.toString())
                     ed.putString("pct24_" + asset.id, q.change24h.toString())
+                    // Per-currency 24h % (v7.4): the widget must show the %
+                    // in ITS selected currency. Converting both endpoints
+                    // with today's FX would leave the % unchanged — instead
+                    // each currency's % is derived from the native % and the
+                    // 24h move of the FX pairs (exact given the inputs).
+                    val perCur = perCurrencyPct(
+                        pctNative = q.change24h,
+                        irtNative = asset.id in IRT_NATIVE_IDS,
+                        usdPctToman = usdPctT,
+                        eurPctToman = eurPctT,
+                    )
+                    ed.putString("pct24_${asset.id}_USD", perCur.usd.toString())
+                    ed.putString("pct24_${asset.id}_EUR", perCur.eur.toString())
+                    ed.putString("pct24_${asset.id}_IRT", perCur.irt.toString())
                     q.irtPrice?.let { ed.putString("price_irt_" + asset.id, it.toString()) }
                 } else {
                     ed.remove("price_usd_" + asset.id)
                     ed.remove("pct24_" + asset.id)
+                    ed.remove("pct24_${asset.id}_USD")
+                    ed.remove("pct24_${asset.id}_EUR")
+                    ed.remove("pct24_${asset.id}_IRT")
                     // stale IRT must go too, or the widget keeps showing an
                     // old toman price for an asset that has no fresh quote
                     ed.remove("price_irt_" + asset.id)
@@ -545,4 +567,50 @@ object RealMarketFetcher {
         } catch (_: Exception) {
         }
     }
-}
+
+    private data class CurPct(val usd: Double, val eur: Double, val irt: Double)
+
+    /**
+     * Assets whose [Quote.change24h] is quoted in TOMAN (the IRT-native
+     * group: brs/tgju/tsetmc/talagram sources). Everything else is
+     * USD-native (Binance/Yahoo).
+     */
+    private val IRT_NATIVE_IDS = setOf(
+        "usd", "eur", "gbp", "gold18", "coin", "ayar", "kahroba",
+    )
+
+    /**
+     * 24h % in each display currency from the asset's native-unit 24h %
+     * plus the 24h moves of USD/IRT and EUR/IRT (toman terms).
+     *
+     * Derivation: pct_X = Vnow_X / Vthen_X − 1 with V_X = P_native ×
+     * R(native→X). For an IRT-native asset, V_USD = P_t/rate(usd→irt)
+     * so pct_USD = (1+pct_n)/(1+usdPctT) − 1; V_EUR = P_t/(rate_u2i ×
+     * rate_e2u) and rate_e2u = eur_t/usd_t, giving pct_EUR =
+     * (1+pct_n)/(1+eurPctT) − 1. USD-native is symmetric. Exact given
+     * the (already approximate, per-source) 24h windows.
+     */
+    internal fun perCurrencyPct(
+        pctNative: Double,
+        irtNative: Boolean,
+        usdPctToman: Double,
+        eurPctToman: Double,
+    ): CurPct {
+        val n = if (pctNative.isFinite()) pctNative else 0.0
+        val u = 1.0 + usdPctToman / 100.0
+        val e = 1.0 + eurPctToman / 100.0
+        fun ratio(r: Double): Double = (r - 1.0) * 100.0
+        return if (irtNative) {
+            CurPct(
+                usd = ratio((1.0 + n / 100.0) / u),
+                eur = ratio((1.0 + n / 100.0) / e),
+                irt = n,
+            )
+        } else {
+            CurPct(
+                usd = n,
+                eur = ratio((1.0 + n / 100.0) * e / u),
+                irt = ratio((1.0 + n / 100.0) * u),
+            )
+        }
+    }

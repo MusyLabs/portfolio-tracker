@@ -11,8 +11,9 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_glass_zen"
+    android:layoutDirection="ltr"
     android:orientation="vertical"
-    android:padding="18dp">
+    android:padding="14dp">
 
     <!-- Row 1 -->
     <LinearLayout
@@ -24,11 +25,12 @@
 
         <TextView
             android:id="@+id/widget_multi_name_1"
-            android:layout_width="110dp"
+            android:layout_width="0dp"
+            android:layout_weight="1"
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:fontFamily="sans-serif-medium"
-            android:letterSpacing="0.3"
+            android:letterSpacing="0.2"
             android:maxLines="1"
             android:shadowColor="#80000000"
             android:shadowDx="0"
@@ -36,39 +38,38 @@
             android:shadowRadius="3"
             android:textAllCaps="true"
             android:textColor="#D9D9DE"
-            android:textSize="10sp" />
+            android:textSize="9sp" />
 
         <TextView
             android:id="@+id/widget_multi_price_1"
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:layout_weight="1"
+            android:layout_marginStart="6dp"
             android:ellipsize="end"
             android:fontFamily="sans-serif-light"
             android:fontFeatureSettings="tnum"
             android:gravity="end"
             android:maxLines="1"
             android:textColor="#FFFFFF"
-            android:textSize="20sp" />
+            android:textSize="16sp" />
 
         <TextView
             android:id="@+id/widget_multi_pct_1"
-            android:layout_width="52dp"
+            android:layout_width="40dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="6dp"
             android:fontFamily="sans-serif"
             android:fontFeatureSettings="tnum"
             android:gravity="end"
             android:maxLines="1"
-            android:textSize="11sp" />
+            android:textSize="10sp" />
     </LinearLayout>
 
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:layout_marginTop="4dp"
-        android:layout_marginBottom="4dp"
+        android:layout_marginTop="3dp"
+        android:layout_marginBottom="3dp"
         android:background="#12FFFFFF" />
 
     <!-- Row 2 -->
@@ -81,11 +82,12 @@
 
         <TextView
             android:id="@+id/widget_multi_name_2"
-            android:layout_width="110dp"
+            android:layout_width="0dp"
+            android:layout_weight="1"
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:fontFamily="sans-serif-medium"
-            android:letterSpacing="0.3"
+            android:letterSpacing="0.2"
             android:maxLines="1"
             android:shadowColor="#80000000"
             android:shadowDx="0"
@@ -93,39 +95,38 @@
             android:shadowRadius="3"
             android:textAllCaps="true"
             android:textColor="#D9D9DE"
-            android:textSize="10sp" />
+            android:textSize="9sp" />
 
         <TextView
             android:id="@+id/widget_multi_price_2"
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:layout_weight="1"
+            android:layout_marginStart="6dp"
             android:ellipsize="end"
             android:fontFamily="sans-serif-light"
             android:fontFeatureSettings="tnum"
             android:gravity="end"
             android:maxLines="1"
             android:textColor="#FFFFFF"
-            android:textSize="20sp" />
+            android:textSize="16sp" />
 
         <TextView
             android:id="@+id/widget_multi_pct_2"
-            android:layout_width="52dp"
+            android:layout_width="40dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="6dp"
             android:fontFamily="sans-serif"
             android:fontFeatureSettings="tnum"
             android:gravity="end"
             android:maxLines="1"
-            android:textSize="11sp" />
+            android:textSize="10sp" />
     </LinearLayout>
 
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:layout_marginTop="4dp"
-        android:layout_marginBottom="4dp"
+        android:layout_marginTop="3dp"
+        android:layout_marginBottom="3dp"
         android:background="#12FFFFFF" />
 
     <!-- Row 3 -->
@@ -138,11 +139,12 @@
 
         <TextView
             android:id="@+id/widget_multi_name_3"
-            android:layout_width="110dp"
+            android:layout_width="0dp"
+            android:layout_weight="1"
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:fontFamily="sans-serif-medium"
-            android:letterSpacing="0.3"
+            android:letterSpacing="0.2"
             android:maxLines="1"
             android:shadowColor="#80000000"
             android:shadowDx="0"
@@ -150,39 +152,38 @@
             android:shadowRadius="3"
             android:textAllCaps="true"
             android:textColor="#D9D9DE"
-            android:textSize="10sp" />
+            android:textSize="9sp" />
 
         <TextView
             android:id="@+id/widget_multi_price_3"
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:layout_weight="1"
+            android:layout_marginStart="6dp"
             android:ellipsize="end"
             android:fontFamily="sans-serif-light"
             android:fontFeatureSettings="tnum"
             android:gravity="end"
             android:maxLines="1"
             android:textColor="#FFFFFF"
-            android:textSize="20sp" />
+            android:textSize="16sp" />
 
         <TextView
             android:id="@+id/widget_multi_pct_3"
-            android:layout_width="52dp"
+            android:layout_width="40dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="6dp"
             android:fontFamily="sans-serif"
             android:fontFeatureSettings="tnum"
             android:gravity="end"
             android:maxLines="1"
-            android:textSize="11sp" />
+            android:textSize="10sp" />
     </LinearLayout>
 
     <!-- Currency footer: tap = currency picker for this instance -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="4dp"
         android:gravity="end"
         android:orientation="horizontal">
 

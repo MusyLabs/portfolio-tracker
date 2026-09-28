@@ -70,6 +70,20 @@ interface TgjuHistoryApi {
         const val SLUG_COIN = "sekee"
 
         /**
+         * Free-market EUR (یورو) + GBP (پوند) — same DataTables family as
+         * SLUG_USD. Slugs mirror TgjuBulkApi.slugFor and the profile pages
+         * tgju.org/profile/price_eur + /price_gbp (verified 2026-09-29).
+         * NOTE: bank_eur is the official/bank rate — price_eur is the FREE
+         * market rate, consistent with price_dollar_rl. Pouya's correction
+         * (2026-09-29): EUR/GBP history must come from these direct
+         * Iranian-market series — the Frankfurter cross-rate (EUR/USD ×
+         * USD/IRT) assumes no-arbitrage and drops the real Iranian
+         * premium/discount.
+         */
+        const val SLUG_EUR = "price_eur"
+        const val SLUG_GBP = "price_gbp"
+
+        /**
          * Ayar gold ETF feed. ime_fund_ayar only starts 2026/02/22 but is the
          * exact continuation of the gc3 series (gc3 close 2026/02/24 = 521,198
          * = ime_fund_ayar close same day, verified live) → the Ayar history is

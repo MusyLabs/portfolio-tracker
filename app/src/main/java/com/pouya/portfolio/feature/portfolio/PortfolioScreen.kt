@@ -170,7 +170,10 @@ fun PortfolioScreen(
                                     holdings = ui.holdings,
                                     base = ui.base,
                                     usdToIrt = ui.usdToIrt,
-                                    eurToUsd = ui.eurToUsd,
+                                    // Live Iranian EUR toman = live cross ×
+                                    // live USD/IRT (exact); the fallback leg
+                                    // for historical EUR display conversion.
+                                    eurToIrt = ui.eurToUsd * ui.usdToIrt,
                                     lang = ui.lang,
                                     days = rangeDays,
                                     onScrubValue = { scrubValue = it },

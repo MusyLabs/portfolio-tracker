@@ -80,9 +80,10 @@ class MainActivity : ComponentActivity() {
                         prefs.edit().putString(AssetWidgetProvider.KEY_LANG, code).apply()
                     }
                 }
+                // User rule 2026-09-29: the app is ALWAYS LTR, never RTL —
+                // the Persian system locale must not flip any layout.
                 CompositionLocalProvider(
-                    LocalLayoutDirection provides
-                        if (lang == Lang.FA) LayoutDirection.Rtl else LayoutDirection.Ltr,
+                    LocalLayoutDirection provides LayoutDirection.Ltr,
                 ) {
                     MainScreen(lang)
                 }

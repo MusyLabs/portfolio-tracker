@@ -110,6 +110,40 @@ private class FakeTse(
         closingPriceDailyList(insCode)
 }
 
+private class FakeTgjuHistory(
+    var pagesBySlug: Map<String, String> = emptyMap(),
+    var fail: Boolean = false,
+    val requestedSlugs: MutableList<String> = mutableListOf(),
+) : TgjuHistoryApi {
+    override suspend fun rows(
+        slug: String, start: Int, length: Int, lang: String, orderDir: String, draw: Int,
+    ): ResponseBody {
+        if (fail) throw IOException("tgju down")
+        if (start == 0) requestedSlugs.add(slug)
+        val body = if (start == 0) pagesBySlug[slug] else null
+        return jsonBody(body ?: """{"recordsTotal":0,"data":[]}""")
+    }
+
+    override suspend fun latest(
+        slug: String, start: Int, length: Int, lang: String, orderDir: String, draw: Int,
+    ): ResponseBody = rows(slug, start, length, lang, orderDir, draw)
+}
+
+/**
+ * Minimal tgju DataTables payload. [rows]: gregorian "yyyy/MM/dd" date →
+ * close in RIAL (wire unit). Dates should be recent so `recent()` keeps them.
+ */
+private fun tgjuPage(rows: List<Pair<String, Long>>): String {
+    val data = rows.joinToString(",") { (date, rial) ->
+        """["$rial","$rial","$rial","$rial","0","0","$date","-"]"""
+    }
+    return """{"recordsTotal":${rows.size},"data":[$data]}"""
+}
+
+private fun tgjuDate(daysAgo: Long): String =
+    java.time.LocalDate.now(java.time.ZoneOffset.UTC).minusDays(daysAgo)
+        .format(java.time.format.DateTimeFormatter.ofPattern("yyyy/MM/dd"))
+
 private class FakeTalagram(
     var raw: String? = null,
     var fail: Boolean = false,
@@ -254,23 +288,102 @@ class HistoryApiTest {
     }
 
     @Test
-    fun `eur history comes from frankfurter usd rates`() = runTest {
+    fun `eur history comes from tgju price_eur direct iranian series`() = runTest {
+        val tgju = FakeTgjuHistory(
+            pagesBySlug = mapOf(
+                TgjuHistoryApi.SLUG_EUR to tgjuPage(
+                    listOf(
+                        tgjuDate(2) to 1_198_500L, // 119,850 toman
+                        tgjuDate(1) to 1_208_100L, // 120,810 toman
+                    ),
+                ),
+            ),
+        )
+        val api = RealHistoryApi(
+            binance = FakeBinanceKlines(),
+            gecko = FakeGeckoRange(),
+            // Absurd Frankfurter value on a parseable date: if the old
+            // cross-rate path were used (or preferred), 9.99 USD would
+            // leak into the result instead of the toman prices.
+            frankfurter = FakeFrankfurter(
+                rates = mapOf(
+                    java.time.LocalDate.now(java.time.ZoneOffset.UTC)
+                        .minusDays(1).toString() to mapOf("USD" to 9.99),
+                ),
+            ),
+            yahoo = FakeYahoo(),
+            tgju = tgju,
+        )
+        val out = api.getDaily("eur", 5)
+
+        assertEquals(listOf(TgjuHistoryApi.SLUG_EUR), tgju.requestedSlugs)
+        assertEquals(2, out.size)
+        assertEquals(119_850.0, out[0].second, 1e-9) // rial → toman, NOT USD
+        assertEquals(120_810.0, out[1].second, 1e-9)
+    }
+
+    @Test
+    fun `gbp history comes from tgju price_gbp direct iranian series`() = runTest {
+        val tgju = FakeTgjuHistory(
+            pagesBySlug = mapOf(
+                TgjuHistoryApi.SLUG_GBP to tgjuPage(
+                    listOf(tgjuDate(1) to 1_408_000L), // 140,800 toman
+                ),
+            ),
+        )
+        val api = RealHistoryApi(
+            binance = FakeBinanceKlines(),
+            gecko = FakeGeckoRange(),
+            frankfurter = FakeFrankfurter(),
+            yahoo = FakeYahoo(),
+            tgju = tgju,
+        )
+        val out = api.getDaily("gbp", 5)
+
+        assertEquals(listOf(TgjuHistoryApi.SLUG_GBP), tgju.requestedSlugs)
+        assertEquals(1, out.size)
+        assertEquals(140_800.0, out[0].second, 1e-9)
+    }
+
+    @Test
+    fun `eur cross-rate fallback kicks in only when tgju price_eur is empty`() = runTest {
+        val isoDay = java.time.LocalDate.now(java.time.ZoneOffset.UTC).minusDays(1).toString()
+        val tgju = FakeTgjuHistory(
+            pagesBySlug = mapOf(
+                // price_eur absent → empty archive; usd archive works.
+                TgjuHistoryApi.SLUG_USD to tgjuPage(
+                    listOf(isoDay.replace("-", "/") to 2_338_000L), // 233,800 toman
+                ),
+            ),
+        )
         val api = RealHistoryApi(
             binance = FakeBinanceKlines(),
             gecko = FakeGeckoRange(),
             frankfurter = FakeFrankfurter(
-                rates = mapOf(
-                    "2026-09-07" to mapOf("USD" to 1.1652),
-                    "2026-09-08" to mapOf("USD" to 1.1625),
-                ),
+                rates = mapOf(isoDay to mapOf("USD" to 1.1652)),
             ),
             yahoo = FakeYahoo(),
+            tgju = tgju,
         )
         val out = api.getDaily("eur", 5)
 
-        assertEquals(2, out.size)
-        assertEquals(1.1652, out[0].second, 1e-9)
-        assertEquals(1.1625, out[1].second, 1e-9)
+        assertEquals(1, out.size)
+        // 1.1652 USD × 233,800 toman — the documented last resort, used
+        // ONLY because the direct Iranian series came back empty.
+        assertEquals(1.1652 * 233_800.0, out[0].second, 1e-6)
+    }
+
+    @Test
+    fun `eur history is empty when tgju and frankfurter both fail`() = runTest {
+        val api = RealHistoryApi(
+            binance = FakeBinanceKlines(),
+            gecko = FakeGeckoRange(),
+            frankfurter = FakeFrankfurter(fail = true),
+            yahoo = FakeYahoo(),
+            tgju = FakeTgjuHistory(fail = true),
+        )
+        assertTrue(api.getDaily("eur", 7).isEmpty())
+        assertTrue(api.getDaily("gbp", 7).isEmpty())
     }
 
     @Test

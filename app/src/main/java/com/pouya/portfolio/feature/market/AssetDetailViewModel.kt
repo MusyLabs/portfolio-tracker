@@ -33,6 +33,8 @@ data class AssetDetailUiState(
     val days: Int = 7,
     val loading: Boolean = true,
     val failed: Boolean = false,
+    /** 1D tab with no real intraday source: honest empty state, never a fake 2-point line. */
+    val noIntraday: Boolean = false,
     val points: List<Pair<Long, Double>> = emptyList(),
 )
 
@@ -53,7 +55,8 @@ class AssetDetailViewModel(
     private val days = MutableStateFlow(7)
     private val fxLoaded = MutableStateFlow(false)
     private val usdTomanHist = MutableStateFlow<List<Pair<Long, Double>>>(emptyList())
-    private val eurUsdHist = MutableStateFlow<List<Pair<Long, Double>>>(emptyList())
+    private val eurIrtHist = MutableStateFlow<List<Pair<Long, Double>>>(emptyList())
+    private val noIntraday = MutableStateFlow(false)
 
     val state: StateFlow<AssetDetailUiState> = combine(
         store.snapshot,
@@ -67,7 +70,8 @@ class AssetDetailViewModel(
         failed,
         fxLoaded,
         usdTomanHist,
-        eurUsdHist,
+        eurIrtHist,
+        noIntraday,
     ) { args ->
         @Suppress("UNCHECKED_CAST")
         val snapshot = args[0] as com.pouya.portfolio.core.ui.Snapshot?
@@ -80,28 +84,40 @@ class AssetDetailViewModel(
         val ld = args[7] as Boolean
         val fl = args[8] as Boolean
         val usdTomanSeries = args[10] as List<Pair<Long, Double>>
-        val eurUsdSeries = args[11] as List<Pair<Long, Double>>
+        val eurIrtSeries = args[11] as List<Pair<Long, Double>>
+        val noIntradayFlag = args[12] as Boolean
         val usdToIrt = snapshot?.usdToIrt?.takeIf { it > 0 } ?: u2i
         val eurToUsd = snapshot?.eurToUsd?.takeIf { it > 0 } ?: e2u
-        // History arrives in the asset's NATIVE unit (toman for tgju assets,
-        // USD for everything else). Convert every point to the display base
-        // with the FX OF THAT DAY (historical usd/toman + eur/usd series),
-        // falling back to today's rates for points older than the series.
+        // Live Iranian EUR toman = live cross × live USD/IRT (exact) —
+        // the fallback leg when the direct series predates a point.
+        val eurToIrt = eurToUsd * usdToIrt
+        // History arrives in the asset's NATIVE unit (toman for tgju assets
+        // incl. eur/gbp via the direct Iranian series, USD for crypto and
+        // stocks). Every point converts to the display base with the FX OF
+        // THAT DAY — both the usd/toman AND the eur/toman legs are
+        // forward-filled DIRECT Iranian-market series (tgju price_dollar_rl
+        // / price_eur), never global EUR/USD × USD/IRT (Pouya's 2026-09-29
+        // correction: EUR trades in Iran with its own premium).
+        // Mixing today's USD/IRT with a historical EUR/USD once scaled the
+        // whole EUR/IRT history by the current toman rate (≈2.4x too high in
+        // Sep 2026: 287,787 shown vs ~121,000 real for Sep 2025) and
+        // flattened the USD chart to a line at today's price (v/v(t) = 1.0,
+        // then × today's rate). Both legs below are historical; today's
+        // rates are only the fallback for points older than the FX series.
         val points = pts.map { (ts, v) ->
-            val usd = if (HistoryUnits.isToman(assetId)) {
-                val u2iAtTs = usdTomanSeries.lastOrNull { it.first <= ts }?.second
-                    ?.takeIf { it.isFinite() && it > 0.0 }
-                    ?: usdToIrt
-                if (u2iAtTs > 0.0) v / u2iAtTs else 0.0
-            } else {
-                v
-            }
-            val e2uAtTs = eurUsdSeries.lastOrNull { it.first <= ts }?.second
+            val u2iAtTs = usdTomanSeries.lastOrNull { it.first <= ts }?.second
                 ?.takeIf { it.isFinite() && it > 0.0 }
-                ?: eurToUsd
-            ts to com.pouya.portfolio.core.util.CurrencyConverter.convert(
-                usd, "USD", base, usdToIrt, e2uAtTs,
-            )
+                ?: usdToIrt
+            val e2iAtTs = eurIrtSeries.lastOrNull { it.first <= ts }?.second
+                ?.takeIf { it.isFinite() && it > 0.0 }
+                ?: eurToIrt
+            val toman = if (HistoryUnits.isToman(assetId)) v else v * u2iAtTs
+            val out = when (base.uppercase()) {
+                "IRT" -> toman
+                "USD" -> if (u2iAtTs > 0.0) toman / u2iAtTs else 0.0
+                else -> if (e2iAtTs > 0.0) toman / e2iAtTs else 0.0 // EUR: Iranian price
+            }
+            ts to out
         }
         AssetDetailUiState(
             lang = langOf(langCode),
@@ -113,6 +129,7 @@ class AssetDetailViewModel(
             days = d,
             loading = ld,
             failed = fl && pts.isEmpty(),
+            noIntraday = noIntradayFlag && pts.isEmpty(),
             points = points,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AssetDetailUiState())
@@ -145,8 +162,9 @@ class AssetDetailViewModel(
     private suspend fun load(daysN: Int) {
         loading.value = true
         failed.value = false
-        // One-time historical FX load (tgju usd/toman + Frankfurter EUR/USD)
-        // for converting toman-native charts at THEIR point in time.
+        noIntraday.value = false
+        // One-time historical FX load (tgju usd/toman + direct Iranian
+        // eur/toman) for converting charts at THEIR point in time.
         if (!fxLoaded.value) {
             try {
                 val api = historyApi
@@ -156,7 +174,7 @@ class AssetDetailViewModel(
                     } catch (_: Exception) {
                         emptyList()
                     }
-                    eurUsdHist.value = try {
+                    eurIrtHist.value = try {
                         api.getDailyMax("eur", 3650)
                     } catch (_: Exception) {
                         emptyList()
@@ -170,15 +188,21 @@ class AssetDetailViewModel(
             val api = historyApi
             history.value = when {
                 api == null -> emptyList()
-                // 1D = real intraday bars (Binance hourly / Yahoo 5-minute);
-                // assets without an intraday source fall back to the last
-                // two daily closes so the tab never renders a fake shape.
+                // 1D = real intraday bars ONLY (Binance hourly / Yahoo
+                // 5-minute). Fewer than 3 real points is not a chart — the
+                // old "last two daily closes" fallback rendered a fake
+                // perfectly-straight diagonal. Assets without an intraday
+                // source (all tgju/talagram assets) get the honest empty
+                // state instead; a missing series must never fake a shape.
                 daysN == 1 -> {
                     val intra = api.getIntraday24h(assetId)
-                    if (intra.size >= 2) intra
-                    else api.getDaily(assetId, 2)
                         .filter { it.second.isFinite() && it.second >= 0.0 }
                         .sortedBy { it.first }
+                    if (intra.size >= 3) intra
+                    else {
+                        noIntraday.value = true
+                        emptyList()
+                    }
                 }
                 else -> api.getDaily(assetId, daysN)
                     .filter { it.second.isFinite() && it.second >= 0.0 }

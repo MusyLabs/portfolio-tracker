@@ -1,19 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Zen x iOS Liquid Glass widget background (v7.3, Concept 3).
-     RemoteViews cannot do live backdrop blur, so the glass is approximated:
-     dark-tinted base scrim (deeper than v7.1 for text contrast) +
-     diagonal translucent sheen + bright inner top highlight (glass thickness)
-     + 22%-white edge stroke. One shared @dimen/widget_corner_radius token so
-     every widget size renders the identical radius. -->
+<!-- Zen x iOS Liquid Glass widget background (v7.4, Concept 3, option A:
+     better simulated glass — genuine backdrop refraction is impossible in
+     RemoteViews, so the glass is faked with layered light).
+     Darker controlled base scrim + lit rim (brighter edge stroke) +
+     diagonal sheen + TWO stacked top specular highlights (glass thickness)
+     + faint bottom shade for depth. One shared @dimen/widget_corner_radius
+     token so every widget size renders the identical radius. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Dark base scrim -->
+    <!-- Dark controlled base scrim + lit rim -->
     <item>
         <shape android:shape="rectangle">
             <corners android:radius="@dimen/widget_corner_radius" />
-            <solid android:color="#E6141418" />
+            <solid android:color="#F0121216" />
             <stroke
                 android:width="1dp"
-                android:color="#38FFFFFF" />
+                android:color="#59FFFFFF" />
         </shape>
     </item>
     <!-- Diagonal glass sheen -->
@@ -26,12 +27,12 @@
             <corners android:radius="@dimen/widget_corner_radius" />
             <gradient
                 android:angle="135"
-                android:startColor="#2EFFFFFF"
-                android:centerColor="#08FFFFFF"
-                android:endColor="#1EFFFFFF" />
+                android:startColor="#33FFFFFF"
+                android:centerColor="#0AFFFFFF"
+                android:endColor="#22FFFFFF" />
         </shape>
     </item>
-    <!-- Specular top highlight: bright top edge light fading down.
+    <!-- Specular top highlight, layer 1: broad soft falloff.
          Full-bleed vertical gradient (layer-list insets can't take %);
          the center stop pulls the fade so it stays near the top. -->
     <item>
@@ -39,9 +40,34 @@
             <corners android:radius="@dimen/widget_corner_radius" />
             <gradient
                 android:angle="270"
-                android:startColor="#38FFFFFF"
-                android:centerColor="#0AFFFFFF"
+                android:startColor="#30FFFFFF"
+                android:centerColor="#0DFFFFFF"
                 android:endColor="#00FFFFFF" />
+        </shape>
+    </item>
+    <!-- Specular top highlight, layer 2: tight bright edge light for the
+         lit-glass rim at the very top. -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="@dimen/widget_corner_radius" />
+            <gradient
+                android:angle="270"
+                android:startColor="#4DFFFFFF"
+                android:centerColor="#14FFFFFF"
+                android:centerY="0.28"
+                android:endColor="#00FFFFFF" />
+        </shape>
+    </item>
+    <!-- Faint bottom shade: glass thickness / depth. -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="@dimen/widget_corner_radius" />
+            <gradient
+                android:angle="90"
+                android:startColor="#1A000000"
+                android:centerColor="#05000000"
+                android:centerY="0.3"
+                android:endColor="#00000000" />
         </shape>
     </item>
 </layer-list>

@@ -197,51 +197,82 @@ class BalanceWidgetProvider : AppWidgetProvider() {
             val vals = (prefs.getString(KEY_SPARK, "") ?: "")
                 .split(";")
                 .mapNotNull { it.toDoubleOrNull() }
+                .filter { it.isFinite() && it > 0.0 }
                 .toMutableList()
-            vals.add(totalUsd)
+            // Don't record a point when nothing moved — a buffer full of
+            // identical totals carries no shape and only ages the sparkline.
+            val last = vals.lastOrNull()
+            if (last == null || kotlin.math.abs(totalUsd - last) > 1e-9) {
+                vals.add(totalUsd)
+            }
             while (vals.size > SPARK_MAX) vals.removeAt(0)
             prefs.edit().putString(KEY_SPARK, vals.joinToString(";") { it.toString() }).apply()
             return vals
         }
 
-        /** Thin monochrome sparkline on a transparent bitmap. */
+        /**
+         * Thin monochrome sparkline on a transparent bitmap (v7.4 rewrite).
+         *
+         * Robust normalization: the min/max come from the 5th/95th
+         * percentiles, so a single poisoned point (e.g. the very first
+         * render landing before prices finished loading) can no longer
+         * pin the whole line to the top edge and turn the fill into a
+         * gray box. A genuinely flat series draws as a centered line.
+         */
         private fun drawSparkline(values: List<Double>): Bitmap {
             val w = 600
-            val h = 120
+            val h = 140
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            if (values.size < 2) return bmp
-            val min = values.minOrNull() ?: 0.0
-            val max = values.maxOrNull() ?: 0.0
-            val range = (max - min).takeIf { it > 0.0 } ?: 1.0
-            val pad = 10f
+            val finite = values.filter { it.isFinite() }
+            if (finite.size < 2) return bmp
+            val sorted = finite.sorted()
+            // Percentile-based range: immune to single outliers.
+            fun pct(p: Double): Double {
+                val idx = (p * (sorted.size - 1)).toInt().coerceIn(0, sorted.size - 1)
+                return sorted[idx]
+            }
+            var lo = pct(0.05)
+            var hi = pct(0.95)
+            if (!(hi > lo)) {
+                // Flat series: center the line instead of pinning it to an edge.
+                lo = finite.first() - 1.0
+                hi = finite.first() + 1.0
+                if (!(hi > lo)) { lo = -1.0; hi = 1.0 }
+            }
+            val padX = 8f
+            val padY = 12f
             val path = Path()
-            values.forEachIndexed { i, v ->
-                val x = pad + i * (w - 2 * pad) / (values.size - 1)
-                val y = (h - pad - ((v - min) / range) * (h - 2 * pad)).toFloat()
+            finite.forEachIndexed { i, v ->
+                val c = v.coerceIn(lo, hi)
+                val x = padX + i * (w - 2 * padX) / (finite.size - 1)
+                val y = (h - padY - ((c - lo) / (hi - lo)) * (h - 2 * padY)).toFloat()
                 if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
             val canvas = Canvas(bmp)
-            // Faint area fill for glass depth…
+            // Subtle fill under the line: vertical fade, line color at low alpha.
             val fill = Path(path).apply {
-                lineTo(w - pad, h.toFloat())
-                lineTo(pad, h.toFloat())
+                lineTo(w - padX, h.toFloat())
+                lineTo(padX, h.toFloat())
                 close()
             }
-            canvas.drawPath(
-                fill,
-                Paint().apply {
-                    color = Color.parseColor("#14FFFFFF")
-                    style = Paint.Style.FILL
-                    isAntiAlias = true
-                },
-            )
-            // …one thin monochrome line on top.
+            val fillPaint = Paint().apply {
+                style = Paint.Style.FILL
+                isAntiAlias = true
+                shader = android.graphics.LinearGradient(
+                    0f, padY, 0f, h.toFloat(),
+                    Color.parseColor("#40FFFFFF"),
+                    Color.parseColor("#00FFFFFF"),
+                    android.graphics.Shader.TileMode.CLAMP,
+                )
+            }
+            canvas.drawPath(fill, fillPaint)
+            // One thin monochrome line on top.
             canvas.drawPath(
                 path,
                 Paint().apply {
-                    color = Color.parseColor("#BFFFFFFF")
+                    color = Color.parseColor("#D9FFFFFF")
                     style = Paint.Style.STROKE
-                    strokeWidth = 4f
+                    strokeWidth = 3.5f
                     strokeCap = Paint.Cap.ROUND
                     strokeJoin = Paint.Join.ROUND
                     isAntiAlias = true
@@ -250,10 +281,44 @@ class BalanceWidgetProvider : AppWidgetProvider() {
             return bmp
         }
 
-        private fun compactIrt(v: Double): String {
-            val n = v.toLong()
-            val s = "%,d".format(Locale.US, n).replace(",", "٬")
-            return "$s ت"
+        /**
+         * Today's value-weighted 24h change IN THE WIDGET'S BASE CURRENCY:
+         * each holding's base-currency value × its 24h % in that same
+         * currency (historical-FX aware, from the per-currency cache keys).
+         * Converting one USD-denominated delta with today's FX would leave
+         * the % identical across currencies — this is the bug being fixed.
+         */
+        private fun computeDeltaBase(
+            context: Context,
+            base: String,
+            u2i: Double,
+            e2u: Double,
+        ): Double {
+            val txs = try {
+                runBlocking { SettingsStore.get(context).txs.first() }
+            } catch (_: Exception) {
+                emptyList()
+            }
+            val cache = context.getSharedPreferences(
+                AssetWidgetProvider.PREFS_CACHE, Context.MODE_PRIVATE,
+            )
+            val net = BalanceMath.netAmounts(txs.map {
+                BalanceMath.Tx(it.assetId, it.type == TxType.BUY, it.amount)
+            })
+            var delta = 0.0
+            for ((id, amount) in net) {
+                val q = BalanceMath.Quote(
+                    priceUsd = cache.getString("price_usd_$id", null)?.toDoubleOrNull(),
+                    irtPrice = cache.getString("price_irt_$id", null)?.toDoubleOrNull(),
+                    pct24 = null,
+                )
+                val eff = BalanceMath.effectiveUsd(q, u2i) ?: continue
+                val pct = WidgetFormat.pctForCurrency(cache, id, base) ?: continue
+                if (!pct.isFinite()) continue
+                val valueBase = CurrencyConverter.convert(amount * eff, "USD", base, u2i, e2u)
+                delta += valueBase * pct / 100.0
+            }
+            return delta
         }
 
         private fun renderViews(context: Context, appWidgetId: Int): RemoteViews {
@@ -261,7 +326,7 @@ class BalanceWidgetProvider : AppWidgetProvider() {
             val base = widgetCurrency(context, appWidgetId)
             views.setTextViewText(R.id.widget_balance_currency, base.uppercase(Locale.US))
 
-            val (totalUsd, deltaUsd) = computeTotals(context)
+            val (totalUsd, _) = computeTotals(context)
             if (totalUsd <= 0.0) {
                 views.setTextViewText(R.id.widget_balance_price, "—")
                 views.setViewVisibility(R.id.widget_balance_change, View.GONE)
@@ -272,21 +337,20 @@ class BalanceWidgetProvider : AppWidgetProvider() {
                 )
                 val u2i = cache.getString("usd_to_irt", "0")?.toDoubleOrNull() ?: 0.0
                 val e2u = cache.getString("eur_to_usd", "0")?.toDoubleOrNull() ?: 0.0
-                val isIrt = base.equals("IRT", ignoreCase = true)
 
                 val totalBase = CurrencyConverter.convert(totalUsd, "USD", base, u2i, e2u)
                 views.setTextViewText(
                     R.id.widget_balance_price,
-                    if (isIrt) compactIrt(totalBase)
-                    else PriceFormatter.format(totalBase, base, persian = false),
+                    // Raw number only — no symbols; currency is the corner label.
+                    PriceFormatter.formatBare(totalBase, base),
                 )
 
-                // Today's change: value-weighted 24h delta from the cache.
-                val deltaBase = CurrencyConverter.convert(deltaUsd, "USD", base, u2i, e2u)
-                val pctTotal = BalanceMath.changePct(totalUsd, deltaUsd)
+                // Today's change: value-weighted 24h delta computed IN the
+                // widget's base currency (per-currency % from the cache).
+                val deltaBase = computeDeltaBase(context, base, u2i, e2u)
+                val pctTotal = BalanceMath.changePct(totalBase, deltaBase)
                 val deltaTxt = (if (deltaBase >= 0) "+" else "−") +
-                    if (isIrt) compactIrt(kotlin.math.abs(deltaBase))
-                    else PriceFormatter.format(kotlin.math.abs(deltaBase), base, persian = false)
+                    PriceFormatter.formatBare(kotlin.math.abs(deltaBase), base)
                 val pctTxt = (if (pctTotal >= 0) "+" else "−") +
                     "%.2f".format(Locale.US, kotlin.math.abs(pctTotal)) + "%"
                 views.setTextViewText(

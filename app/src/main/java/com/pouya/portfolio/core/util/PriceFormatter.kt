@@ -33,4 +33,24 @@ object PriceFormatter {
         }
         return if (persian) "$number $unit" else "$unit$number"
     }
+
+    /**
+     * Raw number only — no currency symbol, no unit suffix, no Persian
+     * digits or separators (user rule 2026-09-29: widgets show just the
+     * number; the currency lives in the widget's corner label). IRT never
+     * shows decimals; EUR/USD keep up to 2.
+     */
+    fun formatBare(amount: Double, currency: String): String {
+        val isIrt = currency.uppercase() == "IRT"
+        val nf = NumberFormat.getNumberInstance(Locale.US).apply {
+            if (isIrt) {
+                maximumFractionDigits = 0
+                roundingMode = RoundingMode.HALF_UP
+            } else {
+                maximumFractionDigits = 2
+                minimumFractionDigits = 0
+            }
+        }
+        return nf.format(amount)
+    }
 }
