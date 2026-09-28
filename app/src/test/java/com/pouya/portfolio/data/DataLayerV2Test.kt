@@ -45,7 +45,12 @@ private class FakeBinanceKlines(
     var calls: Int = 0,
     var lastSymbol: String? = null,
 ) : BinanceKlinesApi {
-    override suspend fun klines(symbol: String, interval: String, limit: Int): List<List<String>> {
+    override suspend fun klines(
+        symbol: String,
+        interval: String,
+        limit: Int,
+        startTime: Long?,
+    ): List<List<String>> {
         calls++
         lastSymbol = symbol
         if (fail) throw IOException("binance down")
@@ -127,6 +132,9 @@ private class FakeTgjuHistory(
     override suspend fun latest(
         slug: String, start: Int, length: Int, lang: String, orderDir: String, draw: Int,
     ): ResponseBody = rows(slug, start, length, lang, orderDir, draw)
+
+    override suspend fun todayTicks(slug: String, lang: String, date: String?): ResponseBody =
+        jsonBody("{\"data\":[]}")
 }
 
 /**

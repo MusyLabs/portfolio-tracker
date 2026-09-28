@@ -142,11 +142,18 @@ private class TgjuFakeApi(
         if (fail || latestBody == null) throw IOException("tgju down")
         return tgjuBody(latestBody)
     }
+
+    override suspend fun todayTicks(slug: String, lang: String, date: String?): ResponseBody =
+        tgjuBody("{\"data\":[]}")
 }
 
 private class TgjuFakeBinance : BinanceKlinesApi {
-    override suspend fun klines(symbol: String, interval: String, limit: Int): List<List<String>> =
-        emptyList()
+    override suspend fun klines(
+        symbol: String,
+        interval: String,
+        limit: Int,
+        startTime: Long?,
+    ): List<List<String>> = emptyList()
 }
 
 private class TgjuFakeGecko : CoinGeckoRangeApi {
