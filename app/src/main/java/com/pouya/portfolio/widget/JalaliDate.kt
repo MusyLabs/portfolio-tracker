@@ -112,9 +112,9 @@ object JalaliDate {
     }
 
     /**
-     * Exact signed day distance between two Jalali dates, by walking one
-     * day at a time. Only used for small sanity diffs (bounded ±400);
-     * returns Int.MAX_VALUE when the dates are far apart.
+     * Exact signed day distance between two Jalali dates (a - b), by
+     * walking one day at a time. Only used for small sanity diffs
+     * (bounded ±400); returns Int.MAX_VALUE when the dates are far apart.
      */
     fun daysBetween(a: Date, b: Date): Int {
         var cur = a
@@ -123,14 +123,16 @@ object JalaliDate {
             cur = nextDay(cur)
             fwd++
         }
-        if (cur == b) return fwd
+        // a + fwd == b  =>  a - b == -fwd
+        if (cur == b) return -fwd
         cur = a
         var back = 0
         while (cur != b && back > -400) {
             cur = prevDay(cur)
             back--
         }
-        return if (cur == b) back else Int.MAX_VALUE
+        // a + back == b  =>  a - b == -back
+        return if (cur == b) -back else Int.MAX_VALUE
     }
 
     private fun nextDay(d: Date): Date {
