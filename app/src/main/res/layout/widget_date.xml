@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Zen minimal Jalali date widget (v7.5): one huge thin day number, the
+  English month name letterspaced, the year. English/LTR only.
+  Liquid-glass background via WidgetGlass (same as the other widgets).
+  RemoteViews-safe views/attrs only. Tap opens the app.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_date_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:layoutDirection="ltr">
+
+    <!-- Option B glass: blurred-wallpaper bitmap baked by WidgetGlass;
+         hidden when no static wallpaper is available (faux-glass fallback). -->
+    <ImageView
+        android:id="@+id/widget_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/widget_content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_glass_zen"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="12dp">
+
+        <TextView
+            android:id="@+id/widget_date_day"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-light"
+            android:fontFeatureSettings="tnum"
+            android:maxLines="1"
+            android:text="7"
+            android:textColor="#FFFFFF"
+            android:textSize="52sp" />
+
+        <TextView
+            android:id="@+id/widget_date_month"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:letterSpacing="0.3"
+            android:maxLines="1"
+            android:text="MEHR"
+            android:textAllCaps="true"
+            android:textColor="#D9D9DE"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/widget_date_year"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:fontFeatureSettings="tnum"
+            android:letterSpacing="0.2"
+            android:maxLines="1"
+            android:text="1405"
+            android:textColor="#8E8E93"
+            android:textSize="12sp" />
+
+    </LinearLayout>
+
+</FrameLayout>

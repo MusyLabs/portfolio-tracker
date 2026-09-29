@@ -66,6 +66,23 @@
                 android:resource="@xml/balance_widget_info" />
         </receiver>
 
+        <!-- Jalali date widget (v7.5): event-driven refresh — midnight
+             rollover, clock or timezone changes. No periodic updates. -->
+        <receiver
+            android:name=".widget.DateWidgetProvider"
+            android:exported="false"
+            android:label="@string/date_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/date_widget_info" />
+        </receiver>
+
         <!-- Option B glass: re-capture the blurred wallpaper background only
              when the wallpaper actually changes (never on a timer). -->
         <receiver
