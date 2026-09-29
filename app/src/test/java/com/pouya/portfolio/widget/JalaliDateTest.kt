@@ -53,4 +53,48 @@ class JalaliDateTest {
         assertEquals("ESFAND", JalaliDate.monthName(12))
         assertEquals(12, JalaliDate.MONTHS.size)
     }
+
+    @Test
+    fun `leap years match the astronomical cycle`() {
+        assertEquals(true, JalaliDate.isLeapYear(1395))
+        assertEquals(true, JalaliDate.isLeapYear(1399))
+        assertEquals(true, JalaliDate.isLeapYear(1403))
+        assertEquals(true, JalaliDate.isLeapYear(1408))
+        assertEquals(false, JalaliDate.isLeapYear(1400))
+        assertEquals(false, JalaliDate.isLeapYear(1404))
+        assertEquals(false, JalaliDate.isLeapYear(1405))
+        assertEquals(false, JalaliDate.isLeapYear(1406))
+    }
+
+    @Test
+    fun `days between small diffs`() {
+        val a = JalaliDate.Date(1405, 7, 7)
+        val b = JalaliDate.Date(1405, 7, 1)
+        assertEquals(6, JalaliDate.daysBetween(a, b))
+        assertEquals(-6, JalaliDate.daysBetween(b, a))
+        assertEquals(0, JalaliDate.daysBetween(a, a))
+        // Across a month boundary.
+        assertEquals(
+            1,
+            JalaliDate.daysBetween(
+                JalaliDate.Date(1405, 7, 1),
+                JalaliDate.Date(1405, 6, 31),
+            ),
+        )
+        // Across a leap-year Nowruz boundary (1403 leap: Esfand had 30 days).
+        assertEquals(
+            2,
+            JalaliDate.daysBetween(
+                JalaliDate.Date(1404, 1, 1),
+                JalaliDate.Date(1403, 12, 29),
+            ),
+        )
+        assertEquals(
+            1,
+            JalaliDate.daysBetween(
+                JalaliDate.Date(1404, 1, 1),
+                JalaliDate.Date(1403, 12, 30),
+            ),
+        )
+    }
 }

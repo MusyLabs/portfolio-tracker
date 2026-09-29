@@ -21,6 +21,7 @@ class WallpaperChangedReceiver : BroadcastReceiver() {
                 AssetWidgetProvider.updateAll(app)
                 MultiAssetWidgetProvider.updateAll(app)
                 BalanceWidgetProvider.updateAll(app)
+                DateWidgetProvider.updateAll(app)
             } catch (_: Exception) {
                 // A failed re-render must never crash the broadcast.
             } finally {

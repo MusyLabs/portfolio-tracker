@@ -8,6 +8,7 @@ import com.pouya.portfolio.data.RealHistoryApi
 import com.pouya.portfolio.data.RealMarketFetcher
 import com.pouya.portfolio.feature.portfolio.HistoryChartBridge
 import com.pouya.portfolio.feature.market.MarketRefreshWorker
+import com.pouya.portfolio.widget.DateRefreshWorker
 import com.pouya.portfolio.widget.WidgetRefreshWorker
 
 class PortfolioApp : Application() {
@@ -49,6 +50,11 @@ class PortfolioApp : Application() {
         HistoryPrefetch.launch(ctx)
         try {
             WidgetRefreshWorker.schedule(ctx)
+        } catch (_: Exception) {
+            // first launch without WorkManager init must not crash the app
+        }
+        try {
+            DateRefreshWorker.schedule(ctx)
         } catch (_: Exception) {
             // first launch without WorkManager init must not crash the app
         }
