@@ -47,6 +47,21 @@ class JalaliDateTest {
     }
 
     @Test
+    fun `october november december regression`() {
+        // Regression: the cumulative-days table was missing 273 (October),
+        // shifting Oct/Nov dates ~a month into the future and crashing on
+        // December (index out of bounds). 2026-10-01 must be 9 Mehr 1405.
+        check(2026, 10, 1, 1405, 7, 9)
+        check(2026, 10, 23, 1405, 8, 1) // 1 Aban 1405
+        check(2026, 11, 15, 1405, 8, 24)
+        check(2026, 11, 22, 1405, 9, 1) // 1 Azar 1405
+        check(2026, 12, 1, 1405, 9, 10)
+        check(2026, 12, 22, 1405, 10, 1) // 1 Dey 1405
+        check(2026, 12, 31, 1405, 10, 10)
+        check(2027, 1, 15, 1405, 10, 25)
+    }
+
+    @Test
     fun `month names are english uppercase`() {
         assertEquals("FARVARDIN", JalaliDate.monthName(1))
         assertEquals("MEHR", JalaliDate.monthName(7))

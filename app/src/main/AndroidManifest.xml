@@ -67,10 +67,13 @@
         </receiver>
 
         <!-- Jalali date widget (v7.5): event-driven refresh — midnight
-             rollover, clock or timezone changes. No periodic updates. -->
+             rollover, clock or timezone changes. No periodic updates.
+             NOTE: exported=true is REQUIRED: DATE_CHANGED / TIME_SET /
+             TIMEZONE_CHANGED are implicit system broadcasts, which are
+             never delivered to a non-exported receiver. -->
         <receiver
             android:name=".widget.DateWidgetProvider"
-            android:exported="false"
+            android:exported="true"
             android:label="@string/date_widget_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

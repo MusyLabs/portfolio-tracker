@@ -40,7 +40,7 @@ object JalaliDate {
             gYear -= 621
         }
         val gy2 = if (gm > 2) gYear + 1 else gYear
-        val leapDays = intArrayOf(0, 31, 59, 90, 120, 151, 181, 212, 243, 304, 334)
+        val leapDays = intArrayOf(0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334)
         var days = 365 * gYear +
             (gy2 + 3) / 4 -
             (gy2 + 99) / 100 +
