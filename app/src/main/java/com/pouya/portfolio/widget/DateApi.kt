@@ -1,53 +1,98 @@
 package com.pouya.portfolio.widget
 
 import android.util.Log
-import com.pouya.portfolio.core.network.AppHttp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.util.concurrent.TimeUnit
 
 /**
- * Fetches the authoritative Jalali date from an Iranian time source:
- * `https://api.keybit.ir/time/` — a free Iranian API used by Iranian
- * Android apps for the Shamsi calendar.
+ * Date-source chain for the Jalali date widget. Tried in order, first
+ * success wins:
  *
- * One tiny GET per refresh (12h cadence via [DateRefreshWorker]); the
- * result is cached in SharedPreferences and the widget renders from the
- * cache — the provider itself still does zero networking.
+ *  1. `https://api.keybit.ir/time/` — Iranian Shamsi API, returns the
+ *     Jalali date directly (the Iranian source Pouya asked for).
+ *  2. `https://timeapi.io/api/Time/current/zone?timeZone=Asia/Tehran` —
+ *     global, reliable Tehran wall-clock; the Gregorian date is converted
+ *     locally with the tested [JalaliDate]. Backup for when the Iranian
+ *     source is unreachable (as happened on 2026-10-01: the keybit fetch
+ *     never landed, the widget silently fell back to local).
+ *  3. Local: device clock + [JalaliDate] (always available, offline-safe).
  *
- * The response schema is parsed defensively (regex field scan, no JSON
- * library, several candidate containers/keys, strict range checks) because
- * the schema is not versioned. A strong parse (year+month+day inside a
- * date/shamsi/jalali object) is trusted outright. A weak parse (whole-body
- * scan) is cross-checked against the local [JalaliDate] computation and
- * rejected if it disagrees by more than 3 days. Anything unexpected →
- * null → the widget falls back to the local computation, so it never
- * shows a wrong or blank date.
+ * One tiny GET per refresh with tight timeouts (the whole chain is
+ * budgeted ~8s) so the widget's broadcast path never blocks. The result
+ * is cached in SharedPreferences and the widget renders from the cache.
+ * Every attempt logs which source won, so a future failure can be
+ * diagnosed from logcat instead of guessed at.
  */
 object DateApi {
 
     private const val TAG = "DateApi"
-    const val URL = "https://api.keybit.ir/time/"
+    const val KEYBIT_URL = "https://api.keybit.ir/time/"
+    const val TIMEAPI_URL = "https://timeapi.io/api/Time/current/zone?timeZone=Asia/Tehran"
 
-    suspend fun fetch(): JalaliDate.Date? = withContext(Dispatchers.IO) {
-        try {
-            val req = Request.Builder().url(URL).get().build()
-            AppHttp.client.newCall(req).execute().use { resp ->
+    /**
+     * Short-timeout client: the whole chain must fit inside the widget
+     * provider's goAsync window (~10s), so each call is hard-capped at 4s.
+     */
+    private val client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(2, TimeUnit.SECONDS)
+            .readTimeout(3, TimeUnit.SECONDS)
+            .writeTimeout(2, TimeUnit.SECONDS)
+            .callTimeout(4, TimeUnit.SECONDS)
+            .build()
+    }
+
+    /**
+     * Runs the source chain. Blocking — call only from a background thread
+     * (the provider's goAsync thread or a worker). Never throws.
+     */
+    fun fetchBlocking(): JalaliDate.Date? {
+        // 1. Iranian source: Shamsi date directly.
+        get(KEYBIT_URL)?.let { body ->
+            parse(body)?.let { d ->
+                Log.i(TAG, "date source: keybit -> $d")
+                return d
+            }
+            Log.w(TAG, "keybit body unparseable, trying timeapi")
+        }
+        // 2. Global source: trusted Tehran wall-clock -> local conversion.
+        get(TIMEAPI_URL)?.let { body ->
+            parseTimeApi(body)?.let { d ->
+                Log.i(TAG, "date source: timeapi -> $d")
+                return d
+            }
+            Log.w(TAG, "timeapi body unparseable, using local")
+        }
+        // 3. Local fallback (device clock). Always available.
+        val d = JalaliDate.today()
+        Log.i(TAG, "date source: local -> $d")
+        return d
+    }
+
+    /** Coroutine wrapper for the worker path. */
+    suspend fun fetch(): JalaliDate.Date? = withContext(Dispatchers.IO) { fetchBlocking() }
+
+    private fun get(url: String): String? {
+        return try {
+            val req = Request.Builder().url(url).get().build()
+            client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {
-                    Log.w(TAG, "fetch HTTP ${resp.code}")
-                    return@withContext null
+                    Log.w(TAG, "GET $url -> HTTP ${resp.code}")
+                    return null
                 }
-                val body = resp.body?.string() ?: return@withContext null
-                parse(body)
+                resp.body?.string()
             }
         } catch (e: Exception) {
-            Log.w(TAG, "fetch failed: ${e.message}")
+            Log.w(TAG, "GET $url failed: ${e.message}")
             null
         }
     }
 
     /**
-     * Defensive parse of the API body. Returns null when nothing
+     * Defensive parse of the keybit API body. Returns null when nothing
      * trustworthy is found.
      */
     fun parse(body: String): JalaliDate.Date? {
@@ -67,6 +112,23 @@ object DateApi {
             return null
         }
         return weak
+    }
+
+    /**
+     * Parses a timeapi.io response, e.g.
+     * `{"dateTime":"2026-10-01T05:06:22.8951778",...}`, and converts the
+     * Tehran wall-clock date with [JalaliDate]. Null on anything
+     * unexpected or out of sane range.
+     */
+    fun parseTimeApi(body: String): JalaliDate.Date? {
+        val m = Regex("\"dateTime\"\\s*:\\s*\"(\\d{4})-(\\d{2})-(\\d{2})")
+            .find(body) ?: return null
+        val (ys, ms, ds) = m.destructured
+        val y = ys.toInt()
+        val mo = ms.toInt()
+        val d = ds.toInt()
+        if (y !in 2020..2035 || mo !in 1..12 || d !in 1..31) return null
+        return JalaliDate.fromGregorian(y, mo, d)
     }
 
     private fun readFields(scope: String, weak: Boolean): JalaliDate.Date? {

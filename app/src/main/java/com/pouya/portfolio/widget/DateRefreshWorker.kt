@@ -3,18 +3,17 @@ package com.pouya.portfolio.widget
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
 
 /**
- * Keeps the date widget's cached Jalali date fresh from the Iranian time
- * source (api.keybit.ir). One tiny GET every 12h — negligible data and
- * battery. Failures are swallowed (always [Result.success]): the widget
- * falls back to the local [JalaliDate] computation, so a dead API can
- * never blank or corrupt it.
+ * Keeps the date widget's cached Jalali date fresh via the [DateApi]
+ * source chain (Iranian Shamsi API -> global Tehran wall-clock -> local).
+ * One tiny GET every 12h — negligible data and battery. Failures are
+ * swallowed (always [Result.success]): the chain always ends at the local
+ * computation, so a dead API can never blank or corrupt the widget.
  */
 class DateRefreshWorker(
     context: Context,
@@ -45,11 +44,6 @@ class DateRefreshWorker(
                 ExistingPeriodicWorkPolicy.KEEP,
                 request,
             )
-        }
-
-        fun fetchOnce(context: Context) {
-            val request = OneTimeWorkRequestBuilder<DateRefreshWorker>().build()
-            WorkManager.getInstance(context.applicationContext).enqueue(request)
         }
     }
 }

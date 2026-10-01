@@ -58,6 +58,22 @@ class DateApiTest {
     }
 
     @Test
+    fun `timeapi response converts Tehran wall-clock to Jalali`() {
+        // Real shape captured 2026-10-01: 05:06 Tehran == 9 Mehr 1405.
+        val body = """{"year":2026,"month":10,"day":1,"hour":5,"minute":6,"seconds":22,"milliSeconds":895,"dateTime":"2026-10-01T05:06:22.8951778","date":"10/01/2026","time":"05:06","timeZone":"Asia/Tehran","dayOfWeek":"Thursday","dstActive":false}"""
+        assertEquals(JalaliDate.Date(1405, 7, 9), DateApi.parseTimeApi(body))
+    }
+
+    @Test
+    fun `timeapi garbage and out-of-range are rejected`() {
+        assertNull(DateApi.parseTimeApi("not json"))
+        assertNull(DateApi.parseTimeApi(""))
+        assertNull(DateApi.parseTimeApi("""{"dateTime":"1999-01-01T00:00:00"}"""))
+        assertNull(DateApi.parseTimeApi("""{"dateTime":"2040-13-99T00:00:00"}"""))
+        assertNull(DateApi.parseTimeApi("""{"noDateTime":"2026-10-01"}"""))
+    }
+
+    @Test
     fun `extract object handles nested braces`() {
         val body = """{"a":1,"date":{"year":1405,"nested":{"x":2}},"b":3}"""
         val obj = DateApi.extractObject(body, "date")

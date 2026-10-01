@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
 import com.pouya.portfolio.R
@@ -16,18 +17,20 @@ import java.util.Locale
  * English month name letterspaced, the year. English/LTR only, like every
  * other surface in the app.
  *
- * Date source: the authoritative Jalali date is fetched from an Iranian
- * time source (api.keybit.ir — free Iranian Shamsi API) by
- * [DateRefreshWorker] (one tiny GET every 12h) and cached in
- * SharedPreferences. The provider renders from the cache and never
- * touches the network itself; when the cache is missing or stale it
- * falls back to the local [JalaliDate] computation, so the widget can
- * never show a blank or wrong date.
+ * Date source: a chain tried in order — the Iranian Shamsi API
+ * (api.keybit.ir), then the global Tehran wall-clock (timeapi.io, converted
+ * locally), then the device clock. The result is cached in
+ * SharedPreferences and the provider renders from the cache.
  *
  * Refresh triggers: onUpdate (placement/resize), ACTION_DATE_CHANGED
- * (midnight rollover), ACTION_TIME_CHANGED / ACTION_TIMEZONE_CHANGED.
- * No periodic worker, no timers: the system tells us exactly when the
- * date could have changed, and the 12h worker keeps the API cache fresh.
+ * (midnight rollover), ACTION_TIME_SET / ACTION_TIME_CHANGED /
+ * ACTION_TIMEZONE_CHANGED. On those events the provider refreshes the
+ * date DIRECTLY on its goAsync background thread (tight timeouts) instead
+ * of depending on WorkManager — OEM task killers may starve workers, and
+ * on 2026-10-01 the worker path silently never delivered, which is why
+ * the widget fell back to the (then buggy) local computation. No polling,
+ * no timers: the system tells us exactly when the date could have changed,
+ * and a 12h worker additionally keeps the cache fresh.
  *
  * Tap the body to toggle between liquid glass and pure black.
  */
@@ -46,7 +49,7 @@ class DateWidgetProvider : AppWidgetProvider() {
                 for (id in appWidgetIds) {
                     mgr.updateAppWidget(id, renderViews(ctx, id))
                 }
-                if (isCacheStale(ctx)) DateRefreshWorker.fetchOnce(ctx)
+                if (isCacheStale(ctx)) refreshDateBlocking(ctx)
             } finally {
                 pending.finish()
             }
@@ -63,7 +66,7 @@ class DateWidgetProvider : AppWidgetProvider() {
                 Thread {
                     try {
                         val ctx = context.applicationContext
-                        DateRefreshWorker.fetchOnce(ctx)
+                        refreshDateBlocking(ctx)
                         updateAll(ctx)
                     } finally {
                         pending.finish()
@@ -102,6 +105,7 @@ class DateWidgetProvider : AppWidgetProvider() {
     companion object {
         const val ACTION_TOGGLE_STYLE = "com.pouya.portfolio.widget.DATE_TOGGLE_STYLE"
         const val PREFS = "date_widget_prefs"
+        private const val TAG = "DateWidgetProvider"
         private const val KEY_JY = "cached_jy"
         private const val KEY_JM = "cached_jm"
         private const val KEY_JD = "cached_jd"
@@ -110,6 +114,22 @@ class DateWidgetProvider : AppWidgetProvider() {
 
         /** Re-fetch when the API cache is older than this (worker runs every 12h). */
         private const val STALE_MS = 20 * 60 * 60 * 1000L
+
+        /**
+         * Refreshes the cached date synchronously on the calling
+         * (background) thread: runs the [DateApi] source chain and saves
+         * the winner. Called from the provider's goAsync thread on
+         * date-change events and placement, so a refresh never depends on
+         * WorkManager actually running. Never throws.
+         */
+        fun refreshDateBlocking(context: Context) {
+            try {
+                val d = DateApi.fetchBlocking()
+                if (d != null) saveDate(context, d)
+            } catch (e: Exception) {
+                Log.w(TAG, "refreshDateBlocking failed: ${e.message}")
+            }
+        }
 
         fun saveDate(context: Context, d: JalaliDate.Date) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
