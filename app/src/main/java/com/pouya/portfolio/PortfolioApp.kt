@@ -7,7 +7,7 @@ import com.pouya.portfolio.data.HistoryPrefetch
 import com.pouya.portfolio.data.RealHistoryApi
 import com.pouya.portfolio.data.RealMarketFetcher
 import com.pouya.portfolio.feature.portfolio.HistoryChartBridge
-import com.pouya.portfolio.feature.market.MarketRefreshWorker
+import com.pouya.portfolio.widget.WidgetAssetRefreshWorker
 import com.pouya.portfolio.widget.DateRefreshWorker
 import com.pouya.portfolio.widget.WidgetRefreshWorker
 
@@ -59,7 +59,10 @@ class PortfolioApp : Application() {
             // first launch without WorkManager init must not crash the app
         }
         try {
-            MarketRefreshWorker.schedule(ctx)
+            // Hourly refresh for widget assets only (replaces the old 15-min
+            // full-market refresh — lighter on battery, exactly the assets on
+            // the home screen).
+            WidgetAssetRefreshWorker.schedule(ctx)
         } catch (_: Exception) {
             // first launch without WorkManager init must not crash the app
         }

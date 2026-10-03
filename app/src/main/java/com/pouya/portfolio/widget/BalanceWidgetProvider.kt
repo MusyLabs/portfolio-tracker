@@ -37,11 +37,11 @@ import kotlinx.coroutines.runBlocking
  *    PortfolioViewModel),
  *  - prices + 24h % from the "asset_widget_cache" SharedPreferences,
  *  - sparkline from the on-disk 24h portfolio series
- *    (PortfolioIntradayCache, refreshed by MarketRefreshWorker from the
+ *    (PortfolioIntradayCache, refreshed by WidgetAssetRefreshWorker from the
  *    same real intraday sources as the in-app 1D chart — still zero
  *    networking inside the provider).
  *
- * Tap the body to re-render + schedule a one-time MarketRefreshWorker;
+ * Tap the body to re-render + schedule a one-time WidgetAssetRefreshWorker;
  * tap the currency label to change this instance's base currency.
  */
 class BalanceWidgetProvider : AppWidgetProvider() {
@@ -86,8 +86,9 @@ class BalanceWidgetProvider : AppWidgetProvider() {
                     WorkManager.getInstance(ctx).enqueueUniqueWork(
                         "market_refresh_balance_tap",
                         ExistingWorkPolicy.REPLACE,
-                        OneTimeWorkRequestBuilder<com.pouya.portfolio.feature.market.MarketRefreshWorker>()
-                            .build(),
+                        // No asset filter: the balance widget needs every
+                        // holding, so refresh all widget assets.
+                        WidgetAssetRefreshWorker.oneTimeRequest(),
                     )
                 } finally {
                     pending.finish()
@@ -348,7 +349,7 @@ class BalanceWidgetProvider : AppWidgetProvider() {
                 // 24h sparkline (v7.6): the REAL cached portfolio series —
                 // per-asset intraday sources (Binance 1h / Yahoo 5m / tgju
                 // today ticks) merged with historical FX, refreshed by
-                // MarketRefreshWorker. The provider does zero networking:
+                // WidgetAssetRefreshWorker. The provider does zero networking:
                 // this is a pure local read. Empty/missing cache = no
                 // sparkline (honest), never a synthetic shape.
                 val sparkVals = com.pouya.portfolio.data.PortfolioIntradayCache

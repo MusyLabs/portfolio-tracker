@@ -36,9 +36,9 @@ import kotlinx.coroutines.launch
  *   caches after its first fetch and later runs are cheap delta syncs.
  * - Held assets only for pass 2 (bounded by the portfolio, not the whole
  *   market list).
- * - No new timers, workers, or polling loops — callers are app start,
- *   successful refresh completions, and the existing MarketRefreshWorker
- *   pass (fire-and-forget, chained after 1M is warm).
+ * - No new timers, workers, or polling loops — callers are app start and
+ *   successful refresh completions (fire-and-forget, chained after 1M is
+ *   warm).
  * - Never throws.
  */
 object HistoryPrefetch {
@@ -68,7 +68,7 @@ object HistoryPrefetch {
 
     /**
      * Fire-and-forget low-priority 1W/1Y warm-up for held assets — call
-     * only when the 1M pass already ran (e.g. from MarketRefreshWorker,
+     * only when the 1M pass already ran (e.g. after a manual refresh,
      * which runs it itself).
      */
     fun launchHoldingsRanges(appContext: Context) {

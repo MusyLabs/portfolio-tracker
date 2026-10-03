@@ -71,7 +71,10 @@ class SettingsStore private constructor(private val app: Context) {
      * Saves a fresh snapshot, MERGING with the previous one: any asset the
      * new fetch dropped (source hiccup, rate-limit, timeout) keeps its last
      * good quote instead of disappearing from every screen. Fresh values
-     * always win; only genuinely missing assets are backfilled.
+     * always win; only genuinely missing assets are backfilled. The FX rates
+     * are merged the same way — a fetch that failed to produce a rate (0)
+     * never zeroes out the last good one (matters for scoped/partial
+     * snapshots that may not refresh every leg).
      */
     suspend fun saveSnapshot(s: Snapshot) {
         // Read + merge INSIDE edit{} so a concurrent writer (pull-to-refresh
@@ -85,7 +88,11 @@ class SettingsStore private constructor(private val app: Context) {
                 val backfilled = prev.quotes.filter { q ->
                     q.id !in have && (q.priceUsd > 0.0 || (q.irtPrice ?: 0.0) > 0.0)
                 }
-                if (backfilled.isEmpty()) s else s.copy(quotes = s.quotes + backfilled)
+                val withRates = s.copy(
+                    usdToIrt = if (s.usdToIrt > 0.0) s.usdToIrt else prev.usdToIrt,
+                    eurToUsd = if (s.eurToUsd > 0.0) s.eurToUsd else prev.eurToUsd,
+                )
+                if (backfilled.isEmpty()) withRates else withRates.copy(quotes = withRates.quotes + backfilled)
             }
             prefs[K_CACHE] = snapshotToJson(merged)
         }

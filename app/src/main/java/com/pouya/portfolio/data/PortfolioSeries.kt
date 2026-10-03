@@ -159,7 +159,7 @@ fun buildPortfolioSeries(
 }
 
 /**
- * The cached 24h portfolio series (v7.6): refreshed by MarketRefreshWorker
+ * The cached 24h portfolio series (v7.6): refreshed by WidgetAssetRefreshWorker
  * from the same per-asset intraday sources as the on-screen 1D chart, read
  * locally (zero networking) by BalanceWidgetProvider. One file per base
  * currency; atomic temp+rename writes; bounded size.

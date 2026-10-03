@@ -24,7 +24,7 @@ import java.util.Locale
  *
  * Battery contract: NEVER touches the network. Renders only from the local
  * "asset_widget_cache" SharedPreferences written by the app's refresh path.
- * Tap the body to re-render + schedule a one-time MarketRefreshWorker;
+ * Tap the body to re-render + schedule a one-time WidgetAssetRefreshWorker;
  * tap the currency label to change this instance's base currency.
  */
 class AssetWidgetProvider : AppWidgetProvider() {
@@ -56,12 +56,14 @@ class AssetWidgetProvider : AppWidgetProvider() {
                         ExistingWorkPolicy.REPLACE,
                         OneTimeWorkRequestBuilder<WidgetRefreshWorker>().build(),
                     )
-                    // …and one real market refresh via the shared app path.
+                    // …and one real market refresh for this widget's asset.
                     WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
                         "market_refresh_widget_tap",
                         ExistingWorkPolicy.REPLACE,
-                        OneTimeWorkRequestBuilder<com.pouya.portfolio.feature.market.MarketRefreshWorker>()
-                            .build(),
+                        WidgetAssetRefreshWorker.oneTimeRequest(
+                            *loadAssetId(context.applicationContext, id)
+                                ?.let { arrayOf(it) }.orEmpty(),
+                        ),
                     )
                 } finally {
                     pending.finish()

@@ -246,9 +246,14 @@ object RealMarketFetcher {
      * Cache-first reads only — never blocks the refresh on a network call;
      * a warm cache (app-start prefetch) makes the overlay land immediately.
      */
-    private suspend fun overlayDailyPct(irt: MutableMap<String, Pair<Double, Double?>>) {
+    private suspend fun overlayDailyPct(
+        irt: MutableMap<String, Pair<Double, Double?>>,
+        onlyIds: Set<String>? = null,
+    ) {
         val hist = MarketRegistry.history ?: return
         val ids = listOf("usd", "eur", "gbp", "gold18", "coin", "ayar")
+            .filter { onlyIds == null || it in onlyIds }
+        if (ids.isEmpty()) return
         val overlay = coroutineScope {
             ids.map { id ->
                 async(Dispatchers.IO) {
@@ -269,7 +274,12 @@ object RealMarketFetcher {
         }
     }
 
-    suspend fun fetch(ctx: Context): Snapshot? {
+    /**
+     * Full market fetch. When [onlyIds] is given, only those assets (plus the
+     * USD/EUR FX legs every conversion needs) are fetched — a light refresh
+     * for the widget worker. Null (default) = the full existing behavior.
+     */
+    suspend fun fetch(ctx: Context, onlyIds: Set<String>? = null): Snapshot? {
         val a = try {
             apis()
         } catch (_: Exception) {
@@ -285,6 +295,10 @@ object RealMarketFetcher {
         // later layers may only overlay the pct, never replace the price.
         var kahrobaLive = false
         var ayarLive = false
+        // Scoped refresh (widget worker): only these assets plus the USD/EUR
+        // FX legs are wanted. Null = full refresh (existing behavior).
+        val want: Set<String>? = onlyIds?.let { it + setOf("usd", "eur") }
+        fun wants(id: String): Boolean = want == null || id in want
         // --- Phase 1: independent sources fan out in parallel (bounded to 6
         // lanes — one slow source can't spawn an unbounded burst). BrsApi,
         // TSETMC ayar/kahroba, crypto and Yahoo quotes touch only their own
@@ -294,7 +308,7 @@ object RealMarketFetcher {
         val brsKeys = listOf("usd", "eur", "gbp", "gold18", "coin")
         val lanes = Dispatchers.IO.limitedParallelism(6)
         val (cryptoResults, yahooResults) = coroutineScope {
-            val brsD = async(lanes) {
+            val brsD = if (brsKeys.any { wants(it) }) async(lanes) {
                 // BrsApi: ONE call gives usd/eur/gbp + gold18 + emami coin
                 // with LIVE intraday price + 24h change. Authoritative for
                 // both — applied to the map before bulk, whose "dp" resets
@@ -307,27 +321,27 @@ object RealMarketFetcher {
                 } catch (_: Exception) {
                     null // free-source fallbacks below cover the gap
                 }
-            }
+            } else null
             // Ayar / Kahroba: TSETMC live close (Iran-only, best effort).
             // TSETMC returns RIALS; the app's IRT unit is TOMAN — divide by
             // 10 exactly like the tgju fallbacks (10x bug fix).
-            val tseAyarD = async(lanes) {
+            val tseAyarD = if (wants("ayar")) async(lanes) {
                 try {
                     TseApi.parseClosingPrice(a.tse.closingPriceInfo(TseApi.AYAR_INS_CODE).string())
                         ?.let { (it.first / TgjuHistory.RIALS_PER_TOMAN) to it.second }
                 } catch (_: Exception) {
                     null // unreachable outside Iran — keep previous cache silently
                 }
-            }
-            val tseKahrobaD = async(lanes) {
+            } else null
+            val tseKahrobaD = if (wants("kahroba")) async(lanes) {
                 try {
                     TseApi.parseClosingPrice(a.tse.closingPriceInfo(TseApi.KAHROBA_INS_CODE).string())
                         ?.let { (it.first / TgjuHistory.RIALS_PER_TOMAN) to it.second }
                 } catch (_: Exception) {
                     null
                 }
-            }
-            val cryptoD = COINS.map { (id, ref) ->
+            } else null
+            val cryptoD = COINS.filter { wants(it.key) }.map { (id, ref) ->
                 async(lanes) {
                     try {
                         cryptoUsd(a, ref)?.let { id to it }
@@ -336,7 +350,8 @@ object RealMarketFetcher {
                     }
                 }
             }
-            val yahooD = listOf("brent", "wti", "aapl", "msft", "nvda", "tsla", "amzn").map { id ->
+            val yahooD = listOf("brent", "wti", "aapl", "msft", "nvda", "tsla", "amzn")
+                .filter { wants(it) }.map { id ->
                 async(lanes) {
                     try {
                         yahooQuote(a, id)
@@ -346,12 +361,12 @@ object RealMarketFetcher {
                 }
             }
             // Fan-in: BrsApi first (authoritative), then TSETMC.
-            brsD.await()?.let { parsed ->
+            brsD?.await()?.let { parsed ->
                 for ((id, p) in parsed) irt[id] = p
                 if (usdIrt <= 0.0) parsed["usd"]?.let { usdIrt = it.first }
             }
-            tseAyarD.await()?.let { irt["ayar"] = it; ayarLive = true }
-            tseKahrobaD.await()?.let { irt["kahroba"] = it; kahrobaLive = true }
+            tseAyarD?.await()?.let { irt["ayar"] = it; ayarLive = true }
+            tseKahrobaD?.await()?.let { irt["kahroba"] = it; kahrobaLive = true }
             // awaitAll preserves list order → quote order below is unchanged.
             cryptoD.awaitAll().filterNotNull() to yahooD.awaitAll().filterNotNull()
         }
@@ -360,7 +375,7 @@ object RealMarketFetcher {
         // Runs when ayar is missing OR its pct is null/zero (TSETMC answers
         // inside Iran with a live price but a null change) — the live TSETMC
         // price is always kept, only the pct is overlaid (see overlayPct).
-        if (!irt.containsKey("ayar") || irt["ayar"]?.second?.let { it == 0.0 || !it.isFinite() } != false) {
+        if (wants("ayar") && (!irt.containsKey("ayar") || irt["ayar"]?.second?.let { it == 0.0 || !it.isFinite() } != false)) {
             try {
                 val last = TgjuHistory.latestRial(
                     a.tgju.latest(slug = TgjuHistoryApi.SLUG_AYAR).string(),
@@ -391,7 +406,7 @@ object RealMarketFetcher {
         // kahroba is missing, its pct is null/zero, or the price isn't live.
         // The change is last-close vs previous-close: a fair 24h proxy for a
         // fund that only trades during market hours.
-        if (!irt.containsKey("kahroba") || irt["kahroba"]?.second?.let { it == 0.0 || !it.isFinite() } != false || !kahrobaLive) {
+        if (wants("kahroba") && (!irt.containsKey("kahroba") || irt["kahroba"]?.second?.let { it == 0.0 || !it.isFinite() } != false || !kahrobaLive)) {
             try {
                 val nowSec = System.currentTimeMillis() / 1000L
                 val raw = a.talagram.bars(
@@ -425,7 +440,7 @@ object RealMarketFetcher {
         // tgju.org/profile/ime_fund_kahroba page, 2026-09-27). LAST resort:
         // only when kahroba is still missing entirely — its daily close lags
         // the market on trading days (see fallback 1 above).
-        if (!irt.containsKey("kahroba")) {
+        if (wants("kahroba") && !irt.containsKey("kahroba")) {
             try {
                 val last = TgjuHistory.latestRial(
                     a.tgju.latest(slug = TgjuHistoryApi.SLUG_KAHROBA).string(),
@@ -446,8 +461,9 @@ object RealMarketFetcher {
         // never overwrite a real pct — overlayPct keeps the existing value
         // whenever the bulk side is zero. Skipped entirely when every
         // instrument already has a live price + a real change.
-        val missing = TgjuBulkApi.slugFor.keys.filter { !irt.containsKey(it) }
-        val bulkNeedsPct = TgjuBulkApi.slugFor.keys.any { id ->
+        val bulkIds = TgjuBulkApi.slugFor.keys.filter { wants(it) }
+        val missing = bulkIds.filter { !irt.containsKey(it) }
+        val bulkNeedsPct = bulkIds.any { id ->
             val s = irt[id]?.second
             s == null || s == 0.0 || !s.isFinite()
         }
@@ -484,7 +500,7 @@ object RealMarketFetcher {
                         // showed 70,703 vs the real 74,505). Guarded by
                         // freshness: a bulk row older than 36h means the feed
                         // itself is stale and the daily close stays.
-                        if (!ayarLive) {
+                        if (!ayarLive && wants("ayar")) {
                             val bulkTs = TgjuBulkApi.priceTs(body, "ime_fund_ayar")
                             val freshEnough = bulkTs != null &&
                                 bulkTs >= System.currentTimeMillis() - 36L * 3_600_000L
@@ -494,7 +510,7 @@ object RealMarketFetcher {
                                 used = true
                             }
                         }
-                        if (overlayPct(irt, parsed, TgjuBulkApi.slugFor.keys)) used = true
+                        if (overlayPct(irt, parsed, bulkIds)) used = true
                         if (usdIrt <= 0.0) {
                             val u = parsed["usd"]?.first ?: 0.0
                             if (u > 0.0) {
@@ -531,7 +547,7 @@ object RealMarketFetcher {
         // --- Daily-archive 24h % overlay: fixes the fabricated 0% on
         // daily-frequency assets (see overlayDailyPct). Cache-first — never
         // blocks the refresh.
-        overlayDailyPct(irt)
+        overlayDailyPct(irt, want)
 
         val eurToUsd = if (usdIrt > 0 && irt["eur"] != null) {
             irt.getValue("eur").first / usdIrt
@@ -571,7 +587,10 @@ object RealMarketFetcher {
         if (quotes.isEmpty()) null
         else {
             val snap = Snapshot(quotes, usdIrt, eurToUsd, System.currentTimeMillis())
-            writeWidgetCache(ctx.applicationContext, snap)
+            // Scoped refresh: update only the fetched assets' cache entries —
+            // never wipe the others (a partial snapshot must not erase prices
+            // it didn't refresh).
+            writeWidgetCache(ctx.applicationContext, snap, removeMissing = want == null)
             snap
         }
         }
@@ -634,7 +653,13 @@ object RealMarketFetcher {
         return null
     }
 
-    fun writeWidgetCache(ctx: Context, snap: Snapshot) {
+    /**
+     * Writes the widget price cache from a snapshot. With [removeMissing]
+     * (default true, full refresh), assets absent from the snapshot get their
+     * stale entries wiped; a scoped refresh passes false so it only updates
+     * the assets it actually fetched.
+     */
+    fun writeWidgetCache(ctx: Context, snap: Snapshot, removeMissing: Boolean = true) {
         try {
             val cache = ctx.getSharedPreferences("asset_widget_cache", Context.MODE_PRIVATE)
             val ed = cache.edit()
@@ -665,7 +690,7 @@ object RealMarketFetcher {
                     ed.putString("pct24_${asset.id}_EUR", perCur.eur.toString())
                     ed.putString("pct24_${asset.id}_IRT", perCur.irt.toString())
                     q.irtPrice?.let { ed.putString("price_irt_" + asset.id, it.toString()) }
-                } else {
+                } else if (removeMissing) {
                     ed.remove("price_usd_" + asset.id)
                     ed.remove("pct24_" + asset.id)
                     ed.remove("pct24_${asset.id}_USD")

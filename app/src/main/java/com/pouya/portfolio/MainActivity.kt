@@ -37,7 +37,7 @@ import com.pouya.portfolio.core.i18n.Strings
 import com.pouya.portfolio.core.i18n.langOf
 import com.pouya.portfolio.core.prefs.SettingsStore
 import com.pouya.portfolio.feature.market.AssetDetailScreen
-import com.pouya.portfolio.feature.market.MarketRefreshWorker
+import com.pouya.portfolio.widget.WidgetAssetRefreshWorker
 import com.pouya.portfolio.feature.market.MarketScreen
 import com.pouya.portfolio.feature.portfolio.PortfolioScreen
 import com.pouya.portfolio.feature.settings.SettingsSections
@@ -58,7 +58,7 @@ private val TABS = listOf(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        MarketRefreshWorker.schedule(this)
+        WidgetAssetRefreshWorker.schedule(this)
         setContent {
             PortfolioTheme {
                 val store = remember { SettingsStore.get(applicationContext) }

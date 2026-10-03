@@ -51,7 +51,8 @@ data class MarketUiState(
 
 /**
  * Market state. No polling here: data comes from the DataStore cache
- * (fed by [MarketRefreshWorker] every 15 min) plus manual [refresh].
+ * (fed hourly by [WidgetAssetRefreshWorker] for widget assets) plus manual
+ * [refresh].
  * Manual ViewModel factory, no Hilt.
  */
 class MarketViewModel(
