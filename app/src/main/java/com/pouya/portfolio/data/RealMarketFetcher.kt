@@ -281,6 +281,9 @@ object RealMarketFetcher {
         return withContext(Dispatchers.IO) {
         var usdIrt = 0.0
         val irt = HashMap<String, Pair<Double, Double?>>() // id → (toman, pct)
+        // True when TSETMC answered for kahroba: its price is live, so later
+        // layers may only overlay the pct, never replace the price.
+        var kahrobaLive = false
         // --- Phase 1: independent sources fan out in parallel (bounded to 6
         // lanes — one slow source can't spawn an unbounded burst). BrsApi,
         // TSETMC ayar/kahroba, crypto and Yahoo quotes touch only their own
@@ -347,7 +350,7 @@ object RealMarketFetcher {
                 if (usdIrt <= 0.0) parsed["usd"]?.let { usdIrt = it.first }
             }
             tseAyarD.await()?.let { irt["ayar"] = it }
-            tseKahrobaD.await()?.let { irt["kahroba"] = it }
+            tseKahrobaD.await()?.let { irt["kahroba"] = it; kahrobaLive = true }
             // awaitAll preserves list order → quote order below is unchanged.
             cryptoD.awaitAll().filterNotNull() to yahooD.awaitAll().filterNotNull()
         }
@@ -376,38 +379,18 @@ object RealMarketFetcher {
         }
         // --- Kahroba: TSETMC live close ran in the phase-1 fan-out above ---
 
-        // --- Kahroba fallback 1: tgju newest close (rial → toman), works
-        // worldwide — same layer ayar has (SLUG_KAHROBA confirmed via the
-        // tgju.org/profile/ime_fund_kahroba page, 2026-09-27). Runs when
-        // kahroba is missing OR its pct is null/zero — the live TSETMC price
-        // is always kept, only the pct is overlaid (see overlayPct).
-        if (!irt.containsKey("kahroba") || irt["kahroba"]?.second?.let { it == 0.0 || !it.isFinite() } != false) {
-            try {
-                val last = TgjuHistory.latestRial(
-                    a.tgju.latest(slug = TgjuHistoryApi.SLUG_KAHROBA).string(),
-                )
-                val rial = last?.first
-                if (last != null && rial != null && rial > 0.0) {
-                    val toman = rial / TgjuHistory.RIALS_PER_TOMAN
-                    if (!irt.containsKey("kahroba")) {
-                        irt["kahroba"] = toman to last.second
-                    } else {
-                        overlayPct(irt, mapOf("kahroba" to (toman to last.second)), listOf("kahroba"))
-                    }
-                }
-            } catch (_: Exception) {
-                // tgju unreachable too — talagram below is the next layer
-            }
-        }
-
-        // --- Kahroba fallback 2: talagram.org daily bars (works worldwide —
+        // --- Kahroba fallback 1: talagram.org daily bars (works worldwide —
         // verified reachable 2026-09-27 where tgju/tsetmc are sinkholed).
-        // Runs when kahroba is missing OR its pct is null/zero (TSETMC answers
-        // inside Iran with a live price but a null change) — the live TSETMC
-        // price is always kept, only the pct is overlaid (see overlayPct).
+        // talagram is the FRESHER daily source (same feed the 1M chart uses):
+        // when TSETMC did not answer, its latest bar REPLACES the price — the
+        // old code only overlaid the pct and kept tgju's previous-day close,
+        // leaving the header ~5% behind the chart on trading days (2026-10-03:
+        // header 24,308 vs market 25,569). When TSETMC did answer (kahrobaLive)
+        // its live price is kept and only the pct is overlaid. Runs when
+        // kahroba is missing, its pct is null/zero, or the price isn't live.
         // The change is last-close vs previous-close: a fair 24h proxy for a
         // fund that only trades during market hours.
-        if (!irt.containsKey("kahroba") || irt["kahroba"]?.second?.let { it == 0.0 || !it.isFinite() } != false) {
+        if (!irt.containsKey("kahroba") || irt["kahroba"]?.second?.let { it == 0.0 || !it.isFinite() } != false || !kahrobaLive) {
             try {
                 val nowSec = System.currentTimeMillis() / 1000L
                 val raw = a.talagram.bars(
@@ -417,16 +400,40 @@ object RealMarketFetcher {
                     countBack = 10,
                 ).string()
                 val last = TalagramBars.latestChange(raw)
-                if (last != null && last.first > 0.0) {
+                // Freshness guard: only replace with a bar from the last 3
+                // days (covers weekends); an older bar means talagram itself
+                // is stale and tgju's daily close below is the better fallback.
+                // (Second parse of a 10-bar payload is negligible here.)
+                val barTs = TalagramBars.parseCloses(raw).lastOrNull()?.first ?: 0L                val freshEnough = barTs >= System.currentTimeMillis() - 3L * 86_400_000L
+                if (last != null && last.first > 0.0 && freshEnough) {
                     val toman = last.first / TgjuHistory.RIALS_PER_TOMAN
-                    if (!irt.containsKey("kahroba")) {
-                        irt["kahroba"] = toman to last.second
-                    } else {
+                    if (kahrobaLive) {
                         overlayPct(irt, mapOf("kahroba" to (toman to last.second)), listOf("kahroba"))
+                    } else {
+                        irt["kahroba"] = toman to last.second
                     }
                 }
             } catch (_: Exception) {
-                // talagram unreachable too — cache keeps the last value
+                // talagram unreachable too — tgju daily below is the next layer
+            }
+        }
+
+        // --- Kahroba fallback 2: tgju newest close (rial → toman), works
+        // worldwide — same layer ayar has (SLUG_KAHROBA confirmed via the
+        // tgju.org/profile/ime_fund_kahroba page, 2026-09-27). LAST resort:
+        // only when kahroba is still missing entirely — its daily close lags
+        // the market on trading days (see fallback 1 above).
+        if (!irt.containsKey("kahroba")) {
+            try {
+                val last = TgjuHistory.latestRial(
+                    a.tgju.latest(slug = TgjuHistoryApi.SLUG_KAHROBA).string(),
+                )
+                val rial = last?.first
+                if (last != null && rial != null && rial > 0.0) {
+                    irt["kahroba"] = rial / TgjuHistory.RIALS_PER_TOMAN to last.second
+                }
+            } catch (_: Exception) {
+                // tgju unreachable too — cache keeps the last value
             }
         }
         // --- Bulk snapshot: LAST free resort — ONE call to
