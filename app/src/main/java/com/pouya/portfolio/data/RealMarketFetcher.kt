@@ -405,7 +405,8 @@ object RealMarketFetcher {
                 // days (covers weekends); an older bar means talagram itself
                 // is stale and tgju's daily close below is the better fallback.
                 // (Second parse of a 10-bar payload is negligible here.)
-                val barTs = TalagramBars.parseCloses(raw).lastOrNull()?.first ?: 0L                val freshEnough = barTs >= System.currentTimeMillis() - 3L * 86_400_000L
+                val barTs = TalagramBars.parseCloses(raw).lastOrNull()?.first ?: 0L
+                val freshEnough = barTs >= System.currentTimeMillis() - 3L * 86_400_000L
                 if (last != null && last.first > 0.0 && freshEnough) {
                     val toman = last.first / TgjuHistory.RIALS_PER_TOMAN
                     if (kahrobaLive) {
