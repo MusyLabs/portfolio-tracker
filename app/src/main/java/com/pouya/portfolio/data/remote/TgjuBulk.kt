@@ -1,5 +1,9 @@
 package com.pouya.portfolio.data.remote
 
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
 /**
  * TGJU bulk snapshot (call1..call4.tgju.org/ajax.json) — ONE plain request
  * that carries EVERY instrument at once (no DataTables pagination → no
@@ -45,6 +49,25 @@ object TgjuBulkApi {
         }
         return out
     }
+
+    /**
+     * Freshness of a bulk row: the "ts" field ("2026-10-03 16:53:14", Tehran
+     * local, no zone suffix) → epoch millis, or null when absent/unparseable.
+     * Lets callers accept only live rows and ignore ancient ones (some slugs
+     * sit months stale in the same payload).
+     */
+    fun priceTs(rawJson: String, slug: String): Long? {
+        val row = objectBlock(rawJson, "\"$slug\"") ?: return null
+        val ts = capture(row, "\"ts\"") ?: return null
+        return try {
+            LocalDateTime.parse(ts, TS_FORMAT).atZone(TEHRAN).toInstant().toEpochMilli()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private val TS_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+    private val TEHRAN: ZoneId = ZoneId.of("Asia/Tehran")
 
     /** First balanced { } object opened right after [key]. */
     private fun objectBlock(rawJson: String, key: String): String? {

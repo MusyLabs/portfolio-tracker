@@ -281,9 +281,10 @@ object RealMarketFetcher {
         return withContext(Dispatchers.IO) {
         var usdIrt = 0.0
         val irt = HashMap<String, Pair<Double, Double?>>() // id → (toman, pct)
-        // True when TSETMC answered for kahroba: its price is live, so later
-        // layers may only overlay the pct, never replace the price.
+        // True when TSETMC answered for the ETFs: their prices are live, so
+        // later layers may only overlay the pct, never replace the price.
         var kahrobaLive = false
+        var ayarLive = false
         // --- Phase 1: independent sources fan out in parallel (bounded to 6
         // lanes — one slow source can't spawn an unbounded burst). BrsApi,
         // TSETMC ayar/kahroba, crypto and Yahoo quotes touch only their own
@@ -349,7 +350,7 @@ object RealMarketFetcher {
                 for ((id, p) in parsed) irt[id] = p
                 if (usdIrt <= 0.0) parsed["usd"]?.let { usdIrt = it.first }
             }
-            tseAyarD.await()?.let { irt["ayar"] = it }
+            tseAyarD.await()?.let { irt["ayar"] = it; ayarLive = true }
             tseKahrobaD.await()?.let { irt["kahroba"] = it; kahrobaLive = true }
             // awaitAll preserves list order → quote order below is unchanged.
             cryptoD.awaitAll().filterNotNull() to yahooD.awaitAll().filterNotNull()
@@ -470,6 +471,25 @@ object RealMarketFetcher {
                             val p = parsed[id] ?: continue
                             if (!irt.containsKey(id)) {
                                 irt[id] = p
+                                used = true
+                            }
+                        }
+                        // Ayar live-price replace: bulk /current/ime_fund_ayar
+                        // carries today's timestamped live price. When TSETMC
+                        // did not answer, the ayar price in irt is tgju's
+                        // previous-day daily close — replace it wholesale
+                        // instead of just overlaying the pct (the old behavior
+                        // left the header ~5% behind the market: 2026-10-03
+                        // showed 70,703 vs the real 74,505). Guarded by
+                        // freshness: a bulk row older than 36h means the feed
+                        // itself is stale and the daily close stays.
+                        if (!ayarLive) {
+                            val bulkTs = TgjuBulkApi.priceTs(body, "ime_fund_ayar")
+                            val freshEnough = bulkTs != null &&
+                                bulkTs >= System.currentTimeMillis() - 36L * 3_600_000L
+                            val live = parsed["ayar"]
+                            if (freshEnough && live != null && live.first > 0.0) {
+                                irt["ayar"] = live
                                 used = true
                             }
                         }
