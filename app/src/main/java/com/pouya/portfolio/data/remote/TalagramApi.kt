@@ -40,6 +40,12 @@ interface TalagramApi {
         /** کهربا (Kahroba) gold ETF, صندوق طلای کهربا کاریزما. */
         const val TICKER_KAHROBA = "kahroba"
 
+        /**
+         * عیار (Ayar) gold ETF, صندوق طلای عیار مفید — verified live
+         * 2026-10-05 (daily bars, rials, same scale as kahroba).
+         */
+        const val TICKER_AYAR = "ayar"
+
         fun make(client: OkHttpClient? = null): TalagramApi {
             val builder = (client?.newBuilder() ?: OkHttpClient.Builder())
                 .addInterceptor { chain ->

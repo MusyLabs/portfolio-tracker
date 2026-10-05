@@ -393,6 +393,39 @@ object RealMarketFetcher {
                 // tgju unreachable too — cache keeps the last value
             }
         }
+        // --- Ayar fallback 2: talagram.org daily bars (works worldwide).
+        // Same pattern as kahroba: when TSETMC did not answer, talagram's
+        // latest bar REPLACES the price. 2026-10-05 root cause: tgju's bulk
+        // feed carried a FRESH timestamp (2026-10-05 18:20:53) with a
+        // 7-month-STALE price (514,215 rials, the 2026-02-25 close) for
+        // ime_fund_ayar — a timestamp-only freshness guard cannot catch a
+        // poisoned row, so the bulk wholesale-replace was removed and
+        // talagram (verified live: 737,297 rials on 2026-10-05) is the
+        // worldwide live-price source for ayar, same as kahroba. When TSETMC
+        // did answer (ayarLive) its intraday price is kept untouched.
+        if (wants("ayar") && !ayarLive) {
+            try {
+                val nowSec = System.currentTimeMillis() / 1000L
+                val raw = a.talagram.bars(
+                    ticker = TalagramApi.TICKER_AYAR,
+                    from = nowSec - 30L * 86_400L,
+                    to = nowSec,
+                    countBack = 10,
+                ).string()
+                val last = TalagramBars.latestChange(raw)
+                // Freshness guard: only replace with a bar from the last 3
+                // days (covers weekends); an older bar means talagram itself
+                // is stale and tgju's daily close above stays.
+                val barTs = TalagramBars.parseCloses(raw).lastOrNull()?.first ?: 0L
+                val freshEnough = barTs >= System.currentTimeMillis() - 3L * 86_400_000L
+                if (last != null && last.first > 0.0 && freshEnough) {
+                    val toman = last.first / TgjuHistory.RIALS_PER_TOMAN
+                    irt["ayar"] = toman to last.second
+                }
+            } catch (_: Exception) {
+                // talagram unreachable too — tgju daily close above stays
+            }
+        }
         // --- Kahroba: TSETMC live close ran in the phase-1 fan-out above ---
 
         // --- Kahroba fallback 1: talagram.org daily bars (works worldwide —
@@ -491,25 +524,14 @@ object RealMarketFetcher {
                                 used = true
                             }
                         }
-                        // Ayar live-price replace: bulk /current/ime_fund_ayar
-                        // carries today's timestamped live price. When TSETMC
-                        // did not answer, the ayar price in irt is tgju's
-                        // previous-day daily close — replace it wholesale
-                        // instead of just overlaying the pct (the old behavior
-                        // left the header ~5% behind the market: 2026-10-03
-                        // showed 70,703 vs the real 74,505). Guarded by
-                        // freshness: a bulk row older than 36h means the feed
-                        // itself is stale and the daily close stays.
-                        if (!ayarLive && wants("ayar")) {
-                            val bulkTs = TgjuBulkApi.priceTs(body, "ime_fund_ayar")
-                            val freshEnough = bulkTs != null &&
-                                bulkTs >= System.currentTimeMillis() - 36L * 3_600_000L
-                            val live = parsed["ayar"]
-                            if (freshEnough && live != null && live.first > 0.0) {
-                                irt["ayar"] = live
-                                used = true
-                            }
-                        }
+                        // Ayar live-price replace REMOVED 2026-10-05: tgju's bulk
+                        // /current/ime_fund_ayar row carried a FRESH timestamp
+                        // with a 7-month-STALE price (514,215 rials from
+                        // 2026-02-25), which the 36h timestamp guard could not
+                        // catch — the header showed 51,422 instead of ~73,730.
+                        // talagram's daily bars (fallback 2 above) are now the
+                        // worldwide live-price source for ayar; the bulk feed
+                        // still donates its pct via overlayPct below.
                         if (overlayPct(irt, parsed, bulkIds)) used = true
                         if (usdIrt <= 0.0) {
                             val u = parsed["usd"]?.first ?: 0.0
