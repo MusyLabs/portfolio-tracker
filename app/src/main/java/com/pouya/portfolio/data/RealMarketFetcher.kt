@@ -218,59 +218,53 @@ object RealMarketFetcher {
     }
 
     /**
-     * 24h % as the last completed daily move: (last − previous)/previous × 100
-     * from the two most recent DISTINCT daily points of the asset's own
-     * archive. Distinct timestamps — a duplicated close never compares
-     * against itself. Equal-valued points are NOT skipped: a genuinely flat
-     * close yields exactly 0.0. Null when fewer than two usable (positive,
-     * finite) points exist. Pure — unit-tested.
+     * True 24h % (v7.7): redefines every Quote.change24h as
+     * (price_now / price_24h_ago − 1) × 100 in the asset's NATIVE currency.
+     * price_24h_ago is the first point of the real intraday series
+     * ([HistoryApi.getIntraday24h]: Binance 1h klines, Yahoo 5m, tgju
+     * today-ticks, talagram 2-point daily for kahroba); price_now is the
+     * just-fetched live quote (NOT the series tip, so the % is exact even
+     * when the series lags the quote by minutes). This replaces the mixed
+     * source pcts (TSETMC intraday, tgju daily "dp", Yahoo session change),
+     * which were never true 24h windows. Cache-first series reads —
+     * [getIntraday24h]'s own TTLs bound staleness; a warm cache (app-start
+     * prefetch) makes this land with zero extra network. Assets without a
+     * usable series (fewer than 2 positive points, or unknown id) keep
+     * their source pct — better than nothing. Pure except for the history
+     * reads; never throws.
      */
-    internal fun dailyChangePct(series: List<Pair<Long, Double>>): Double? {
-        val pts = series
-            .filter { it.first > 0L && it.second.isFinite() && it.second > 0.0 }
-            .sortedBy { it.first }
-        if (pts.size < 2) return null
-        val last = pts.last()
-        val prev = pts.asReversed().firstOrNull { it.first < last.first } ?: return null
-        return (last.second - prev.second) / prev.second * 100.0
-    }
-
-    /**
-     * Overlays the daily-archive 24h % for the daily-frequency IRT assets
-     * (usd/eur/gbp/gold18/coin/ayar). A source pct can sit at 0 (BrsApi
-     * change_percent after midnight, the sticky cache's hardcoded 0.0) while
-     * the archive's last-vs-previous close is real. overlayPct upgrades only
-     * null/zero/non-finite pcts — a live intraday pct is never overwritten,
-     * and a genuinely flat price keeps its 0%. Crypto keeps its true 24h
-     * window (untouched); kahroba already carries talagram's last-vs-prev.
-     * Cache-first reads only — never blocks the refresh on a network call;
-     * a warm cache (app-start prefetch) makes the overlay land immediately.
-     */
-    private suspend fun overlayDailyPct(
-        irt: MutableMap<String, Pair<Double, Double?>>,
-        onlyIds: Set<String>? = null,
+    private suspend fun overlayTrue24hPct(
+        quotes: MutableList<Quote>,
+        usdIrt: Double,
     ) {
         val hist = MarketRegistry.history ?: return
-        val ids = listOf("usd", "eur", "gbp", "gold18", "coin", "ayar")
-            .filter { onlyIds == null || it in onlyIds }
-        if (ids.isEmpty()) return
-        val overlay = coroutineScope {
-            ids.map { id ->
+        if (quotes.isEmpty()) return
+        val updates = coroutineScope {
+            quotes.mapIndexed { index, q ->
                 async(Dispatchers.IO) {
                     val series = try {
-                        hist.getDailyCached(id, 30)
+                        hist.getIntraday24h(q.id)
                     } catch (_: Exception) {
                         emptyList()
                     }
-                    val pct = dailyChangePct(series) ?: return@async null
-                    val last = series.lastOrNull { it.second.isFinite() && it.second > 0.0 }
+                    if (series.size < 2) return@async null
+                    val irtNative = q.id in IRT_NATIVE_IDS
+                    val nowNative = if (irtNative) {
+                        if (q.id == "usd") usdIrt.takeIf { it > 0 }
+                        else q.irtPrice?.takeIf { it > 0 }
+                            ?: q.priceUsd.takeIf { it > 0 && usdIrt > 0 }?.let { it * usdIrt }
+                    } else {
+                        q.priceUsd.takeIf { it > 0 }
+                    } ?: return@async null
+                    val first = series.firstOrNull { it.second > 0 }?.second
                         ?: return@async null
-                    id to (last.second to pct)
+                    index to ((nowNative / first - 1) * 100)
                 }
-            }.awaitAll().filterNotNull().toMap()
+            }.awaitAll().filterNotNull()
         }
-        if (overlay.isNotEmpty()) {
-            overlayPct(irt, overlay, ids)
+        for ((index, pct) in updates) {
+            val q = quotes[index]
+            quotes[index] = q.copy(change24h = pct)
         }
     }
 
@@ -566,11 +560,6 @@ object RealMarketFetcher {
             }
         }
 
-        // --- Daily-archive 24h % overlay: fixes the fabricated 0% on
-        // daily-frequency assets (see overlayDailyPct). Cache-first — never
-        // blocks the refresh.
-        overlayDailyPct(irt, want)
-
         val eurToUsd = if (usdIrt > 0 && irt["eur"] != null) {
             irt.getValue("eur").first / usdIrt
         } else 0.0
@@ -606,6 +595,10 @@ object RealMarketFetcher {
         for (q in yahooResults) {
             quotes.add(q)
         }
+        // --- True 24h % (v7.7): redefine every change24h as
+        // (now / 24h-ago − 1) in native currency — see overlayTrue24hPct.
+        // Runs on the complete quote list (crypto, IRT assets, Yahoo).
+        overlayTrue24hPct(quotes, usdIrt)
         if (quotes.isEmpty()) null
         else {
             val snap = Snapshot(quotes, usdIrt, eurToUsd, System.currentTimeMillis())
@@ -730,14 +723,21 @@ object RealMarketFetcher {
         }
     }
 
-    internal data class CurPct(val usd: Double, val eur: Double, val irt: Double)
+    internal data class CurPct(val usd: Double, val eur: Double, val irt: Double) {
+        /** The % in the user's selected base currency. */
+        fun forBase(base: String): Double = when (base.uppercase()) {
+            "USD" -> usd
+            "EUR" -> eur
+            else -> irt
+        }
+    }
 
     /**
      * Assets whose [Quote.change24h] is quoted in TOMAN (the IRT-native
      * group: brs/tgju/tsetmc/talagram sources). Everything else is
      * USD-native (Binance/Yahoo).
      */
-    private val IRT_NATIVE_IDS = setOf(
+    internal val IRT_NATIVE_IDS = setOf(
         "usd", "eur", "gbp", "gold18", "coin", "ayar", "kahroba",
     )
 

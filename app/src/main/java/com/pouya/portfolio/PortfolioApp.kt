@@ -39,6 +39,9 @@ class PortfolioApp : Application() {
 
                     override suspend fun refreshDaily(assetId: String, days: Int) =
                         api.refreshDaily(assetId, days)
+
+                    override suspend fun getIntraday24h(assetId: String) =
+                        api.getIntraday24h(assetId)
                 }
             }
         } catch (_: Exception) {

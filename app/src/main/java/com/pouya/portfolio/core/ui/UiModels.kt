@@ -104,4 +104,11 @@ interface HistoryProvider {
     /** Background network revalidation of the cached series. */
     suspend fun refreshDaily(assetId: String, days: Int): List<Pair<Long, Double>> =
         getDaily(assetId, days)
+
+    /**
+     * Intraday points for the last 24 hours, native units, ascending by
+     * time (v7.7 — feeds the true-24h % overlay). Default empty.
+     */
+    suspend fun getIntraday24h(assetId: String): List<Pair<Long, Double>> =
+        emptyList()
 }

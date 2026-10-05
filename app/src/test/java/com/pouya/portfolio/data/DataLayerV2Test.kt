@@ -583,69 +583,35 @@ class TseParsingTest {
         assertEquals(emptyList<Pair<Long, Double>>(), TseApi.parseDailyList("""{"error":1}"""))
     }
 
-    // ---------- dailyChangePct: the 24h % reference for daily assets ----------
+    // ---------- perCurrencyPct.forBase: 24h % in the selected currency ----------
 
     @Test
-    fun `dailyChangePct uses the last two distinct daily closes`() {
-        val day = 86_400_000L
-        val now = System.currentTimeMillis()
-        val pct = RealMarketFetcher.dailyChangePct(
-            listOf(now - 2 * day to 100.0, now - day to 110.0),
+    fun `forBase picks the right leg per currency`() {
+        val cur = RealMarketFetcher.perCurrencyPct(
+            pctNative = 2.0, irtNative = true, usdPctToman = 1.0, eurPctToman = 0.5,
         )
-        assertEquals(10.0, pct!!, 1e-9)
+        assertEquals(2.0, cur.forBase("IRT"), 1e-9)
+        assertEquals((1.02 / 1.01 - 1) * 100, cur.forBase("USD"), 1e-9)
+        assertEquals((1.02 / 1.005 - 1) * 100, cur.forBase("EUR"), 1e-9)
+        // case-insensitive, unknown defaults to IRT
+        assertEquals(cur.usd, cur.forBase("usd"), 0.0)
+        assertEquals(cur.irt, cur.forBase("JPY"), 0.0)
     }
 
     @Test
-    fun `dailyChangePct keeps a genuinely flat close at exactly zero`() {
-        val day = 86_400_000L
-        val now = System.currentTimeMillis()
-        assertEquals(
-            0.0,
-            RealMarketFetcher.dailyChangePct(
-                listOf(now - 2 * day to 69_231.0, now - day to 69_231.0),
-            )!!,
-            1e-12,
+    fun `forBase is zero when the asset IS the base currency`() {
+        // USD quoted in USD: no move possible.
+        val usd = RealMarketFetcher.perCurrencyPct(
+            pctNative = 1.5, irtNative = true, usdPctToman = 1.5, eurPctToman = 0.0,
         )
-    }
-
-    @Test
-    fun `dailyChangePct skips duplicate timestamps instead of comparing a close to itself`() {
-        val day = 86_400_000L
-        val now = System.currentTimeMillis()
-        // Duplicated latest close (double-counted bar): must compare against
-        // the previous DISTINCT day, not itself (which would fake 0%).
-        val pct = RealMarketFetcher.dailyChangePct(
-            listOf(
-                now - 2 * day to 100.0,
-                now - day to 110.0,
-                now - day to 110.0,
-            ),
+        assertEquals(0.0, usd.forBase("USD"), 1e-9)
+        // BTC is USD-native: its USD % is the native %.
+        val btc = RealMarketFetcher.perCurrencyPct(
+            pctNative = 3.0, irtNative = false, usdPctToman = 1.0, eurPctToman = 0.5,
         )
-        assertEquals(10.0, pct!!, 1e-9)
-    }
-
-    @Test
-    fun `dailyChangePct ignores invalid points and returns null below two valid`() {
-        val day = 86_400_000L
-        val now = System.currentTimeMillis()
-        assertNull(RealMarketFetcher.dailyChangePct(emptyList()))
-        assertNull(RealMarketFetcher.dailyChangePct(listOf(now - day to 100.0)))
-        // Zero / negative closes are unusable as a reference point.
-        assertNull(
-            RealMarketFetcher.dailyChangePct(
-                listOf(now - 2 * day to 0.0, now - day to 100.0),
-            ),
-        )
-        assertNull(
-            RealMarketFetcher.dailyChangePct(
-                listOf(now - 2 * day to -5.0, now - day to 100.0),
-            ),
-        )
-        // Unsorted input is fine — points are ordered by timestamp.
-        val pct = RealMarketFetcher.dailyChangePct(
-            listOf(now - day to 110.0, now - 2 * day to 100.0),
-        )
-        assertEquals(10.0, pct!!, 1e-9)
+        assertEquals(3.0, btc.forBase("USD"), 1e-9)
+        assertEquals((1.03 * 1.01 - 1) * 100, btc.forBase("IRT"), 1e-9)
+        assertEquals((1.03 * 1.005 / 1.01 - 1) * 100, btc.forBase("EUR"), 1e-9)
     }
 
     // ---------- cache-first history: instant paint + background revalidate ----------

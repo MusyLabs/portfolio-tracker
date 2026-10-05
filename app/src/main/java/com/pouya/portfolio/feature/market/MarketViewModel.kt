@@ -12,6 +12,7 @@ import com.pouya.portfolio.core.ui.MarketRegistry
 import com.pouya.portfolio.core.ui.UiAsset
 import com.pouya.portfolio.core.util.CurrencyConverter
 import com.pouya.portfolio.data.HistoryPrefetch
+import com.pouya.portfolio.data.RealMarketFetcher
 import com.pouya.portfolio.feature.portfolio.HistoryChartBridge
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -107,7 +108,20 @@ class MarketViewModel(
                     else -> CurrencyConverter.convert(usd, "USD", base, snapU2i, snapE2u)
                 }
             }
-            val change = q?.change24h
+            val change = q?.let { quote ->
+                // True 24h % in the SELECTED base currency (v7.7): the
+                // snapshot's change24h is the native-currency 24h %
+                // (now/24h-ago − 1); re-express it via the 24h moves of
+                // the USD/IRT and EUR/IRT pairs — exact given the inputs.
+                val usdPct = quotes["usd"]?.change24h?.takeIf { it.isFinite() } ?: 0.0
+                val eurPct = quotes["eur"]?.change24h?.takeIf { it.isFinite() } ?: 0.0
+                RealMarketFetcher.perCurrencyPct(
+                    pctNative = quote.change24h,
+                    irtNative = quote.id in RealMarketFetcher.IRT_NATIVE_IDS,
+                    usdPctToman = usdPct,
+                    eurPctToman = eurPct,
+                ).forBase(base)
+            }
             val spark = sparkFor(asset.id, change, intradayMap[asset.id])
             val prev = prevById[asset.id]
             val fresh = prev == null ||

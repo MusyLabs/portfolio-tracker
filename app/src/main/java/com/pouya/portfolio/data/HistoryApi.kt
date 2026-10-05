@@ -392,6 +392,7 @@ class RealHistoryApi(
             id == "btc" || id == "eth" -> cryptoIntraday(id)
             YahooApi.symbolFor[id] != null -> yahooIntraday(id)
             id in TGJU_INTRADAY_IDS -> tgjuIntraday1d(id, now)
+            id == "kahroba" -> kahrobaIntraday()
             else -> emptyList()
         }
         if (fresh.isNotEmpty()) {
@@ -479,6 +480,38 @@ class RealHistoryApi(
             null
         }
         return TgjuTodayTicks.assemble1d(lastClose, ticks, live, now)
+    }
+
+    /**
+     * Kahroba has no intraday source (TSETMC is Iran-only with no tick API
+     * wired here; talagram is daily-only). Honest 2-point 24h series from
+     * talagram's daily bars: previous close → last close, in toman. The
+     * 24h % derived from it is last-vs-prev — the same fair proxy the
+     * fetcher already uses. Freshness-guarded (3 days, covers weekends);
+     * never throws.
+     */
+    private suspend fun kahrobaIntraday(): List<Pair<Long, Double>> {
+        val api = talagram ?: return emptyList()
+        return try {
+            val nowSec = System.currentTimeMillis() / 1000L
+            val raw = api.bars(
+                ticker = TalagramApi.TICKER_KAHROBA,
+                from = nowSec - 10L * 86_400L,
+                to = nowSec,
+                countBack = 5,
+            ).string()
+            val closes = TalagramBars.parseCloses(raw).filter { it.second > 0 }
+            if (closes.size < 2) return emptyList()
+            val last = closes.last()
+            if (last.first < System.currentTimeMillis() - 3L * 86_400_000L) return emptyList()
+            val prev = closes[closes.size - 2]
+            listOf(
+                prev.first to prev.second / TgjuHistory.RIALS_PER_TOMAN,
+                last.first to last.second / TgjuHistory.RIALS_PER_TOMAN,
+            )
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     /**
