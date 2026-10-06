@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Monolith multi-asset widget (v7.12, compact 4x1): one row only —
+  NAME | PRICE | SPARKLINE | % — for the first asset of the trio.
+  Pure-black background. Same row-1 ids as widget_multi.xml so the
+  provider binds both layouts with one code path.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_multi_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:layoutDirection="ltr">
+
+    <ImageView
+        android:id="@+id/widget_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/widget_content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_black"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp">
+
+        <TextView
+            android:id="@+id/widget_multi_name_1"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="0.2"
+            android:maxLines="1"
+            android:textAllCaps="true"
+            android:textColor="#D9D9DE"
+            android:textDirection="ltr"
+            android:textSize="9sp" />
+
+        <TextView
+            android:id="@+id/widget_multi_price_1"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-light"
+            android:fontFeatureSettings="tnum"
+            android:gravity="end"
+            android:maxLines="1"
+            android:textColor="#FFFFFF"
+            android:textDirection="ltr"
+            android:textSize="18sp" />
+
+        <ImageView
+            android:id="@+id/widget_multi_spark_1"
+            android:layout_width="72dp"
+            android:layout_height="28dp"
+            android:layout_marginStart="8dp"
+            android:scaleType="fitXY" />
+
+        <TextView
+            android:id="@+id/widget_multi_pct_1"
+            android:layout_width="52dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:fontFamily="sans-serif"
+            android:fontFeatureSettings="tnum"
+            android:gravity="end"
+            android:maxLines="1"
+            android:textDirection="ltr"
+            android:textSize="11sp" />
+
+        <TextView
+            android:id="@+id/widget_multi_currency"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="0.15"
+            android:maxLines="1"
+            android:text="EUR"
+            android:textColor="#99FFFFFF"
+            android:textDirection="ltr"
+            android:textSize="10sp" />
+
+    </LinearLayout>
+
+</FrameLayout>

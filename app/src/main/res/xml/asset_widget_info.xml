@@ -1,13 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Single-asset widget (v7.12 Monolith, iOS Stocks style + chart):
+     2x2 cells target with full-width chart; resizable down to 2x1
+     (compact: name + price + %, no chart).
+     Placement opens the asset picker. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:configure="com.pouya.portfolio.widget.AssetWidgetConfigActivity"
     android:description="@string/asset_widget_desc"
     android:initialLayout="@layout/widget_asset"
-    android:minWidth="180dp"
-    android:minHeight="48dp"
-    android:minResizeWidth="180dp"
-    android:minResizeHeight="48dp"
-    android:targetCellWidth="3"
-    android:targetCellHeight="1"
+    android:minWidth="110dp"
+    android:minHeight="110dp"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="40dp"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="2"
+    android:targetCellHeight="2"
     android:updatePeriodMillis="0"
     android:widgetCategory="home_screen" />

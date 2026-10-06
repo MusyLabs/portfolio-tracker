@@ -1,14 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Zen x iOS single-asset widget (v7.4, option B wallpaper-blur glass):
-  micro letterspaced label, one huge thin price, today's change.
-
-  Background stack: an ImageView (widget_bg) holding the blurred wallpaper
-  bitmap (baked by WidgetGlass on the shared render path), with the glass
-  chrome (widget_glass_chrome: highlights + rim over a light scrim) on the
-  content layer. When no static wallpaper is available (live wallpaper,
-  read failure) the bg view hides and the content falls back to the full
-  faux-glass drawable (widget_glass_zen). One shared corner-radius token.
+  Monolith single-asset widget (v7.12, full 2x2), iOS Stocks style + chart:
+  symbol/name row (letterspaced, currency label), one huge thin price
+  (LTR, tabular), signed 24h % change, full-width thin monochrome chart.
+  Pure-black background, one shared corner-radius token.
   Tap zones: body = refresh, currency label = currency picker for this
   instance. RemoteViews-safe views/attrs only.
 -->
@@ -18,8 +13,7 @@
     android:layout_height="match_parent"
     android:layoutDirection="ltr">
 
-    <!-- Option B glass: blurred-wallpaper bitmap baked by WidgetGlass;
-         hidden when no static wallpaper is available (faux-glass fallback). -->
+    <!-- Kept for id compatibility; hidden by WidgetGlass.applyMonolithBackground. -->
     <ImageView
         android:id="@+id/widget_bg"
         android:layout_width="match_parent"
@@ -31,10 +25,9 @@
         android:id="@+id/widget_content"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@drawable/widget_glass_zen"
-        android:gravity="center_vertical"
+        android:background="@drawable/widget_black"
         android:orientation="vertical"
-        android:padding="5dp">
+        android:padding="16dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -51,13 +44,10 @@
                 android:fontFamily="sans-serif-medium"
                 android:letterSpacing="0.3"
                 android:maxLines="1"
-                android:shadowColor="#80000000"
-                android:shadowDx="0"
-                android:shadowDy="1"
-                android:shadowRadius="3"
                 android:textAllCaps="true"
                 android:textColor="#D9D9DE"
-                android:textSize="9sp" />
+                android:textDirection="ltr"
+                android:textSize="10sp" />
 
             <TextView
                 android:id="@+id/widget_currency"
@@ -73,43 +63,43 @@
                 android:paddingBottom="1dp"
                 android:text="EUR"
                 android:textColor="#99FFFFFF"
+                android:textDirection="ltr"
                 android:textSize="9sp" />
 
         </LinearLayout>
 
-        <!-- Price + % share ONE row: at the 1-cell height (48dp) a stacked
-             price/% can never fit, so the % is baseline-aligned next to the
-             price instead of being clipped off the bottom edge. -->
-        <LinearLayout
+        <TextView
+            android:id="@+id/widget_price"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="1dp"
-            android:orientation="horizontal">
+            android:layout_marginTop="6dp"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-light"
+            android:fontFeatureSettings="tnum"
+            android:maxLines="1"
+            android:textColor="#FFFFFF"
+            android:textDirection="ltr"
+            android:textSize="30sp" />
 
-            <TextView
-                android:id="@+id/widget_price"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-light"
-                android:fontFeatureSettings="tnum"
-                android:maxLines="1"
-                android:textColor="#FFFFFF"
-                android:textSize="18sp" />
+        <TextView
+            android:id="@+id/widget_pct"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:fontFeatureSettings="tnum"
+            android:maxLines="1"
+            android:textDirection="ltr"
+            android:textSize="13sp" />
 
-            <TextView
-                android:id="@+id/widget_pct"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif"
-                android:fontFeatureSettings="tnum"
-                android:maxLines="1"
-                android:textSize="12sp" />
-
-        </LinearLayout>
+        <ImageView
+            android:id="@+id/widget_chart"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layout_marginTop="8dp"
+            android:scaleType="fitXY" />
 
     </LinearLayout>
 

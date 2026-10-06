@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
 import androidx.work.ExistingWorkPolicy
@@ -35,6 +36,16 @@ class AssetWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray,
     ) {
         appWidgetIds.forEach { updateOne(context, it) }
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle,
+    ) {
+        // Resize: re-render with the full or compact layout for the new size.
+        updateOne(context.applicationContext, appWidgetId)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -164,9 +175,15 @@ class AssetWidgetProvider : AppWidgetProvider() {
         }
 
         private fun renderViews(context: Context, appWidgetId: Int): RemoteViews {
-            val views = RemoteViews(context.packageName, R.layout.widget_asset)
-            // Option B glass: blurred-wallpaper background (or faux fallback).
-            WidgetGlass.applyBackground(context, views, appWidgetId)
+            // Monolith (v7.12): full 2x2 layout with chart, compact 2x1
+            // without. Picked from the launcher's actual size.
+            val compact = WidgetSizes.isCompact(context, appWidgetId)
+            val views = RemoteViews(
+                context.packageName,
+                if (compact) R.layout.widget_asset_compact else R.layout.widget_asset,
+            )
+            // Monolith: pure black, no wallpaper, no blur.
+            WidgetGlass.applyMonolithBackground(views)
             val cache = context.getSharedPreferences(PREFS_CACHE, Context.MODE_PRIVATE)
             val base = widgetCurrency(context, appWidgetId)
 
@@ -206,6 +223,21 @@ class AssetWidgetProvider : AppWidgetProvider() {
                     views.setViewVisibility(R.id.widget_pct, View.VISIBLE)
                 } else {
                     views.setViewVisibility(R.id.widget_pct, View.GONE)
+                }
+
+                // Full-width 24h chart (full layout only): local intraday
+                // series, zero networking. Hidden when missing/stale.
+                if (!compact) {
+                    val sparkVals = WidgetSparkline.readIntraday(context, assetId)
+                    if (sparkVals.size >= 2) {
+                        views.setImageViewBitmap(
+                            R.id.widget_chart,
+                            WidgetSparkline.draw(sparkVals, 600, 200),
+                        )
+                        views.setViewVisibility(R.id.widget_chart, View.VISIBLE)
+                    } else {
+                        views.setViewVisibility(R.id.widget_chart, View.GONE)
+                    }
                 }
             }
 

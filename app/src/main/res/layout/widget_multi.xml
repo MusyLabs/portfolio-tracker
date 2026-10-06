@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Zen x iOS multi-asset widget (v7.3, Concept 3): fixed trio gold18 / ayar /
-  usd, each row = micro letterspaced name + thin price (tabular) + 24h %,
-  hairline dividers, currency footer. Option B wallpaper-blur glass (v7.4):
-  blurred-wallpaper bitmap + chrome highlights, faux-glass fallback.
-  One shared corner-radius token. Tap zones: body = refresh, currency label
-  = currency picker for this instance. RemoteViews-safe views/attrs only.
+  Monolith multi-asset widget (v7.12, full 4x2): fixed trio gold18 / ayar /
+  usd. Each row, left to right: micro letterspaced NAME | thin tabular
+  PRICE | small monochrome SPARKLINE | 24h % (signed, fixed-width slot).
+  Hairline dividers, currency footer. Pure-black background.
+  Tap zones: body = refresh, currency label = currency picker for this
+  instance. RemoteViews-safe views/attrs only.
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_multi_root"
@@ -13,8 +13,7 @@
     android:layout_height="match_parent"
     android:layoutDirection="ltr">
 
-    <!-- Option B glass: blurred-wallpaper bitmap baked by WidgetGlass;
-         hidden when no static wallpaper is available (faux-glass fallback). -->
+    <!-- Kept for id compatibility; hidden by WidgetGlass.applyMonolithBackground. -->
     <ImageView
         android:id="@+id/widget_bg"
         android:layout_width="match_parent"
@@ -26,7 +25,7 @@
         android:id="@+id/widget_content"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@drawable/widget_glass_zen"
+        android:background="@drawable/widget_black"
         android:orientation="vertical"
         android:padding="14dp">
 
@@ -47,12 +46,9 @@
             android:fontFamily="sans-serif-medium"
             android:letterSpacing="0.2"
             android:maxLines="1"
-            android:shadowColor="#80000000"
-            android:shadowDx="0"
-            android:shadowDy="1"
-            android:shadowRadius="3"
             android:textAllCaps="true"
             android:textColor="#D9D9DE"
+            android:textDirection="ltr"
             android:textSize="9sp" />
 
         <TextView
@@ -66,17 +62,26 @@
             android:gravity="end"
             android:maxLines="1"
             android:textColor="#FFFFFF"
+            android:textDirection="ltr"
             android:textSize="16sp" />
+
+        <ImageView
+            android:id="@+id/widget_multi_spark_1"
+            android:layout_width="64dp"
+            android:layout_height="26dp"
+            android:layout_marginStart="8dp"
+            android:scaleType="fitXY" />
 
         <TextView
             android:id="@+id/widget_multi_pct_1"
-            android:layout_width="40dp"
+            android:layout_width="52dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
             android:fontFamily="sans-serif"
             android:fontFeatureSettings="tnum"
             android:gravity="end"
             android:maxLines="1"
+            android:textDirection="ltr"
             android:textSize="10sp" />
     </LinearLayout>
 
@@ -104,12 +109,9 @@
             android:fontFamily="sans-serif-medium"
             android:letterSpacing="0.2"
             android:maxLines="1"
-            android:shadowColor="#80000000"
-            android:shadowDx="0"
-            android:shadowDy="1"
-            android:shadowRadius="3"
             android:textAllCaps="true"
             android:textColor="#D9D9DE"
+            android:textDirection="ltr"
             android:textSize="9sp" />
 
         <TextView
@@ -123,17 +125,26 @@
             android:gravity="end"
             android:maxLines="1"
             android:textColor="#FFFFFF"
+            android:textDirection="ltr"
             android:textSize="16sp" />
+
+        <ImageView
+            android:id="@+id/widget_multi_spark_2"
+            android:layout_width="64dp"
+            android:layout_height="26dp"
+            android:layout_marginStart="8dp"
+            android:scaleType="fitXY" />
 
         <TextView
             android:id="@+id/widget_multi_pct_2"
-            android:layout_width="40dp"
+            android:layout_width="52dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
             android:fontFamily="sans-serif"
             android:fontFeatureSettings="tnum"
             android:gravity="end"
             android:maxLines="1"
+            android:textDirection="ltr"
             android:textSize="10sp" />
     </LinearLayout>
 
@@ -161,12 +172,9 @@
             android:fontFamily="sans-serif-medium"
             android:letterSpacing="0.2"
             android:maxLines="1"
-            android:shadowColor="#80000000"
-            android:shadowDx="0"
-            android:shadowDy="1"
-            android:shadowRadius="3"
             android:textAllCaps="true"
             android:textColor="#D9D9DE"
+            android:textDirection="ltr"
             android:textSize="9sp" />
 
         <TextView
@@ -180,17 +188,26 @@
             android:gravity="end"
             android:maxLines="1"
             android:textColor="#FFFFFF"
+            android:textDirection="ltr"
             android:textSize="16sp" />
+
+        <ImageView
+            android:id="@+id/widget_multi_spark_3"
+            android:layout_width="64dp"
+            android:layout_height="26dp"
+            android:layout_marginStart="8dp"
+            android:scaleType="fitXY" />
 
         <TextView
             android:id="@+id/widget_multi_pct_3"
-            android:layout_width="40dp"
+            android:layout_width="52dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
             android:fontFamily="sans-serif"
             android:fontFeatureSettings="tnum"
             android:gravity="end"
             android:maxLines="1"
+            android:textDirection="ltr"
             android:textSize="10sp" />
     </LinearLayout>
 
@@ -215,6 +232,7 @@
             android:paddingBottom="4dp"
             android:text="EUR"
             android:textColor="#99FFFFFF"
+            android:textDirection="ltr"
             android:textSize="10sp" />
     </LinearLayout>
 

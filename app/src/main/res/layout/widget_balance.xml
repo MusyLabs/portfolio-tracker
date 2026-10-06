@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Zen x iOS Total Balance widget (v7.3, Concept 3): micro letterspaced label,
-  one huge thin number, today's change, one thin monochrome sparkline.
-  Liquid-glass background, one shared corner-radius token. Tap zones:
-  body = refresh, currency label = currency picker for this instance.
-  RemoteViews-safe views/attrs only. Sparkline is drawn to a Bitmap in the
-  provider from a provider-side local ring buffer (no networking).
+  Monolith Total Balance widget (v7.12, full 4x2): micro letterspaced
+  TOTAL BALANCE label, one huge thin number (LTR, tabular), today's
+  absolute + percentage change, one thin monochrome sparkline.
+  Pure-black background, one shared corner-radius token.
+  Tap zones: body = refresh, currency label = currency picker for this
+  instance. RemoteViews-safe views/attrs only.
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_balance_root"
@@ -13,8 +13,7 @@
     android:layout_height="match_parent"
     android:layoutDirection="ltr">
 
-    <!-- Option B glass: blurred-wallpaper bitmap baked by WidgetGlass;
-         hidden when no static wallpaper is available (faux-glass fallback). -->
+    <!-- Kept for id compatibility; hidden by WidgetGlass.applyMonolithBackground. -->
     <ImageView
         android:id="@+id/widget_bg"
         android:layout_width="match_parent"
@@ -26,7 +25,7 @@
         android:id="@+id/widget_content"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@drawable/widget_glass_zen"
+        android:background="@drawable/widget_black"
         android:orientation="vertical"
         android:padding="18dp">
 
@@ -45,13 +44,10 @@
             android:fontFamily="sans-serif-medium"
             android:letterSpacing="0.3"
             android:maxLines="1"
-            android:shadowColor="#80000000"
-            android:shadowDx="0"
-            android:shadowDy="1"
-            android:shadowRadius="3"
             android:text="@string/widget_balance_label"
             android:textAllCaps="true"
             android:textColor="#D9D9DE"
+            android:textDirection="ltr"
             android:textSize="10sp" />
 
         <TextView
@@ -68,6 +64,7 @@
             android:paddingBottom="4dp"
             android:text="EUR"
             android:textColor="#99FFFFFF"
+            android:textDirection="ltr"
             android:textSize="10sp" />
 
     </LinearLayout>
@@ -83,6 +80,7 @@
         android:maxLines="1"
         android:text="—"
         android:textColor="#FFFFFF"
+        android:textDirection="ltr"
         android:textSize="40sp" />
 
     <TextView
@@ -94,6 +92,7 @@
         android:fontFamily="sans-serif"
         android:fontFeatureSettings="tnum"
         android:maxLines="1"
+        android:textDirection="ltr"
         android:textSize="13sp" />
 
     <ImageView

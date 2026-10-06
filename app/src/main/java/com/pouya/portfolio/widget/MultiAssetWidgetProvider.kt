@@ -7,6 +7,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.os.Bundle
+import android.view.View
 import android.widget.RemoteViews
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -36,6 +38,16 @@ class MultiAssetWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray,
     ) {
         for (id in appWidgetIds) updateOne(context, id)
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle,
+    ) {
+        // Resize: re-render with the full or compact layout for the new size.
+        updateOne(context.applicationContext, appWidgetId)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -98,6 +110,11 @@ class MultiAssetWidgetProvider : AppWidgetProvider() {
             R.id.widget_multi_pct_2,
             R.id.widget_multi_pct_3,
         )
+        private val SPARK_IDS = listOf(
+            R.id.widget_multi_spark_1,
+            R.id.widget_multi_spark_2,
+            R.id.widget_multi_spark_3,
+        )
 
         private val GREEN = Color.parseColor("#4ADE80")
         private val RED = Color.parseColor("#F87171")
@@ -152,11 +169,22 @@ class MultiAssetWidgetProvider : AppWidgetProvider() {
                 AssetWidgetProvider.PREFS_CACHE, Context.MODE_PRIVATE,
             )
 
-            val views = RemoteViews(context.packageName, R.layout.widget_multi)
-            // Option B glass: blurred-wallpaper background (or faux fallback).
-            WidgetGlass.applyBackground(context, views, appWidgetId)
-            for ((i, assetId) in ASSET_IDS.withIndex()) {
-                bindRow(context, cache, base, assetId, views, NAME_IDS[i], PRICE_IDS[i], PCT_IDS[i])
+            // Monolith (v7.12): full 4x2 layout (3 rows with sparklines),
+            // compact 4x1 (first row only). Picked from the actual size.
+            val compact = WidgetSizes.isCompact(context, appWidgetId)
+            val views = RemoteViews(
+                context.packageName,
+                if (compact) R.layout.widget_multi_compact else R.layout.widget_multi,
+            )
+            // Monolith: pure black, no wallpaper, no blur.
+            WidgetGlass.applyMonolithBackground(views)
+            val rows = if (compact) 1 else ASSET_IDS.size
+            for (i in 0 until rows) {
+                val assetId = ASSET_IDS[i]
+                bindRow(
+                    context, cache, base, assetId, views,
+                    NAME_IDS[i], PRICE_IDS[i], SPARK_IDS[i], PCT_IDS[i],
+                )
             }
             views.setTextViewText(R.id.widget_multi_currency, base.uppercase(Locale.US))
 
@@ -194,6 +222,7 @@ class MultiAssetWidgetProvider : AppWidgetProvider() {
             views: RemoteViews,
             nameId: Int,
             priceId: Int,
+            sparkId: Int,
             pctId: Int,
         ) {
             val usd = cache.getString("price_usd_$assetId", null)?.toDoubleOrNull()
@@ -208,7 +237,18 @@ class MultiAssetWidgetProvider : AppWidgetProvider() {
             if (usd == null && directIrt == null) {
                 views.setTextViewText(priceId, "—")
                 views.setTextViewText(pctId, "")
+                views.setViewVisibility(sparkId, View.GONE)
                 return
+            }
+
+            // Per-row sparkline: local intraday series only (zero networking).
+            // Missing/stale series = hidden chart, never a fake one.
+            val sparkVals = WidgetSparkline.readIntraday(context, assetId)
+            if (sparkVals.size >= 2) {
+                views.setImageViewBitmap(sparkId, WidgetSparkline.draw(sparkVals, 200, 80))
+                views.setViewVisibility(sparkId, View.VISIBLE)
+            } else {
+                views.setViewVisibility(sparkId, View.GONE)
             }
 
             // Same conversion rule as the single widget: Iran-priced assets keep

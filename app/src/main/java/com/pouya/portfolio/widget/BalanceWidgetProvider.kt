@@ -6,11 +6,8 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
+import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
 import androidx.work.ExistingWorkPolicy
@@ -63,6 +60,16 @@ class BalanceWidgetProvider : AppWidgetProvider() {
                 pending.finish()
             }
         }.start()
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle,
+    ) {
+        // Resize: re-render with the full or compact layout for the new size.
+        updateOne(context.applicationContext, appWidgetId)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -192,77 +199,6 @@ class BalanceWidgetProvider : AppWidgetProvider() {
         }
 
         /**
-         * Thin monochrome sparkline on a transparent bitmap (v7.4 rewrite).
-         *
-         * Robust normalization: the min/max come from the 5th/95th
-         * percentiles, so a single poisoned point (e.g. the very first
-         * render landing before prices finished loading) can no longer
-         * pin the whole line to the top edge and turn the fill into a
-         * gray box. A genuinely flat series draws as a centered line.
-         */
-        private fun drawSparkline(values: List<Double>): Bitmap {
-            val w = 600
-            val h = 140
-            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            val finite = values.filter { it.isFinite() }
-            if (finite.size < 2) return bmp
-            val sorted = finite.sorted()
-            // Percentile-based range: immune to single outliers.
-            fun pct(p: Double): Double {
-                val idx = (p * (sorted.size - 1)).toInt().coerceIn(0, sorted.size - 1)
-                return sorted[idx]
-            }
-            var lo = pct(0.05)
-            var hi = pct(0.95)
-            if (!(hi > lo)) {
-                // Flat series: center the line instead of pinning it to an edge.
-                lo = finite.first() - 1.0
-                hi = finite.first() + 1.0
-                if (!(hi > lo)) { lo = -1.0; hi = 1.0 }
-            }
-            val padX = 8f
-            val padY = 12f
-            val path = Path()
-            finite.forEachIndexed { i, v ->
-                val c = v.coerceIn(lo, hi)
-                val x = padX + i * (w - 2 * padX) / (finite.size - 1)
-                val y = (h - padY - ((c - lo) / (hi - lo)) * (h - 2 * padY)).toFloat()
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            }
-            val canvas = Canvas(bmp)
-            // Subtle fill under the line: vertical fade, line color at low alpha.
-            val fill = Path(path).apply {
-                lineTo(w - padX, h.toFloat())
-                lineTo(padX, h.toFloat())
-                close()
-            }
-            val fillPaint = Paint().apply {
-                style = Paint.Style.FILL
-                isAntiAlias = true
-                shader = android.graphics.LinearGradient(
-                    0f, padY, 0f, h.toFloat(),
-                    Color.parseColor("#40FFFFFF"),
-                    Color.parseColor("#00FFFFFF"),
-                    android.graphics.Shader.TileMode.CLAMP,
-                )
-            }
-            canvas.drawPath(fill, fillPaint)
-            // One thin monochrome line on top.
-            canvas.drawPath(
-                path,
-                Paint().apply {
-                    color = Color.parseColor("#D9FFFFFF")
-                    style = Paint.Style.STROKE
-                    strokeWidth = 3.5f
-                    strokeCap = Paint.Cap.ROUND
-                    strokeJoin = Paint.Join.ROUND
-                    isAntiAlias = true
-                },
-            )
-            return bmp
-        }
-
-        /**
          * Today's value-weighted 24h change IN THE WIDGET'S BASE CURRENCY:
          * each holding's base-currency value × its 24h % in that same
          * currency (historical-FX aware, from the per-currency cache keys).
@@ -303,9 +239,15 @@ class BalanceWidgetProvider : AppWidgetProvider() {
         }
 
         private fun renderViews(context: Context, appWidgetId: Int): RemoteViews {
-            val views = RemoteViews(context.packageName, R.layout.widget_balance)
-            // Option B glass: blurred-wallpaper background (or faux fallback).
-            WidgetGlass.applyBackground(context, views, appWidgetId)
+            // Monolith (v7.12): full 4x2 layout with sparkline, compact 4x1
+            // without. Picked from the launcher's actual size.
+            val compact = WidgetSizes.isCompact(context, appWidgetId)
+            val views = RemoteViews(
+                context.packageName,
+                if (compact) R.layout.widget_balance_compact else R.layout.widget_balance,
+            )
+            // Monolith: pure black, no wallpaper, no blur.
+            WidgetGlass.applyMonolithBackground(views)
             val base = widgetCurrency(context, appWidgetId)
             views.setTextViewText(R.id.widget_balance_currency, base.uppercase(Locale.US))
 
@@ -313,7 +255,7 @@ class BalanceWidgetProvider : AppWidgetProvider() {
             if (totalUsd <= 0.0) {
                 views.setTextViewText(R.id.widget_balance_price, "—")
                 views.setViewVisibility(R.id.widget_balance_change, View.GONE)
-                views.setViewVisibility(R.id.widget_balance_spark, View.GONE)
+                if (!compact) views.setViewVisibility(R.id.widget_balance_spark, View.GONE)
             } else {
                 val cache = context.getSharedPreferences(
                     AssetWidgetProvider.PREFS_CACHE, Context.MODE_PRIVATE,
@@ -352,14 +294,19 @@ class BalanceWidgetProvider : AppWidgetProvider() {
                 // WidgetAssetRefreshWorker. The provider does zero networking:
                 // this is a pure local read. Empty/missing cache = no
                 // sparkline (honest), never a synthetic shape.
-                val sparkVals = com.pouya.portfolio.data.PortfolioIntradayCache
-                    .read(context, base)
-                    .map { it.second }
-                if (sparkVals.size >= 2) {
-                    views.setImageViewBitmap(R.id.widget_balance_spark, drawSparkline(sparkVals))
-                    views.setViewVisibility(R.id.widget_balance_spark, View.VISIBLE)
-                } else {
-                    views.setViewVisibility(R.id.widget_balance_spark, View.GONE)
+                if (!compact) {
+                    val sparkVals = com.pouya.portfolio.data.PortfolioIntradayCache
+                        .read(context, base)
+                        .map { it.second }
+                    if (sparkVals.size >= 2) {
+                        views.setImageViewBitmap(
+                            R.id.widget_balance_spark,
+                            WidgetSparkline.draw(sparkVals, 600, 140),
+                        )
+                        views.setViewVisibility(R.id.widget_balance_spark, View.VISIBLE)
+                    } else {
+                        views.setViewVisibility(R.id.widget_balance_spark, View.GONE)
+                    }
                 }
             }
 

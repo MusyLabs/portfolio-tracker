@@ -1,15 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 2x2 cells target; resizable down to 2x1 so it still fits dense grids. -->
+<!-- Multi-asset ticker (v7.12 Monolith): 4x2 cells target, 3 rows with
+     per-row sparklines; resizable down to 4x1 (compact: single row).
+     Placement opens the per-instance currency picker. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:configure="com.pouya.portfolio.widget.CurrencyPickerActivity"
     android:description="@string/widget_multi_desc"
     android:initialLayout="@layout/widget_multi"
-    android:minWidth="180dp"
+    android:minWidth="250dp"
     android:minHeight="110dp"
     android:minResizeWidth="180dp"
-    android:minResizeHeight="72dp"
+    android:minResizeHeight="40dp"
     android:resizeMode="horizontal|vertical"
-    android:targetCellWidth="3"
+    android:targetCellWidth="4"
     android:targetCellHeight="2"
     android:updatePeriodMillis="0"
     android:widgetCategory="home_screen" />

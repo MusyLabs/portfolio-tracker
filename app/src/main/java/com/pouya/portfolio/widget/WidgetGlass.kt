@@ -58,6 +58,22 @@ object WidgetGlass {
     }
 
     /**
+     * Monolith background (v7.12): pure black, no wallpaper, no blur, no
+     * translucency. Replaces [applyBackground] for the portfolio widget
+     * family (balance / multi / single-asset). Requires the layout to
+     * contain the `widget_bg` ImageView (hidden) and the `widget_content`
+     * container (given the solid-black rounded background).
+     */
+    fun applyMonolithBackground(views: RemoteViews) {
+        views.setViewVisibility(R.id.widget_bg, View.GONE)
+        views.setInt(
+            R.id.widget_content,
+            "setBackgroundResource",
+            R.drawable.widget_black,
+        )
+    }
+
+    /**
      * Shared background step for every widget family. Call once per render
      * after inflating the RemoteViews. Requires the layout to contain an
      * ImageView with id `widget_bg` and a content container with id
