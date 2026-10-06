@@ -379,7 +379,8 @@ class RealHistoryApi(
      */
     override suspend fun getIntraday24h(assetId: String): List<Pair<Long, Double>> {
         val id = assetId.lowercase()
-        val key = "intraday:$id"
+        // v7.12: ayar cache key versioned to drop the poisoned 51,422 tgju intraday
+        val key = if (id == "ayar") "intraday:ayar_v2" else "intraday:$id"
         val now = System.currentTimeMillis()
         intradayMem[key]?.let { (ts, series) ->
             if (series.isNotEmpty() && now - ts < INTRADAY_TTL_MS) return series
@@ -657,7 +658,7 @@ class RealHistoryApi(
     private suspend fun ayarDaily(days: Int): List<Pair<Long, Double>> {
         // Talagram is now the primary (tgju gave 7-month-stale price with fresh
         // timestamp on 2026-10-05). Same pattern as kahrobaDaily.
-        val full = cached("ayar_talagram_full", MAX_DAYS) {
+        val full = cached("ayar_talagram_v2", MAX_DAYS) {
             val api = talagram ?: return@cached emptyList()
             val nowSec = System.currentTimeMillis() / 1000L
             val raw = try {
