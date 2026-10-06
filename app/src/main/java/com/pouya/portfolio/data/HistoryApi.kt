@@ -362,12 +362,13 @@ class RealHistoryApi(
      *  - stocks + oil (aapl/msft/nvda/tsla/amzn/brent/wti): Yahoo chart with
      *    interval "5m", range "1d" (real 5-minute bars)
      *  - tgju-backed assets (usd/gold18/coin/eur/gbp/ayar): the REAL
-     *    today-tick tape (v7.6): last daily close anchor + every real
-     *    today-table-data tick + the live-price anchor, assembled by
-     *    [TgjuTodayTicks.assemble1d]. Closed market (empty tape) yields an
-     *    honest flat series at the last known price — never a fabricated
-     *    shape. USD only (v7.9): when tgju's tape is dead AND the daily
-     *    anchor is stale, the honest 2-point 24h series from arzdigital
+     *    tick tape as a true rolling 24h (v7.14): tgju only serves today's
+     *    ticks, so every fresh tape is merged into a 36h on-disk tick
+     *    journal and the 1D series is the journal filtered to [now-24h,
+     *    now] — never the calendar day. Cold start falls back to the v7.6
+     *    today-only assembly until a day of ticks accumulates. USD only
+     *    (v7.9): when tgju's tape is dead AND the daily anchor is stale,
+     *    the honest 2-point 24h series from arzdigital
      *    (implied 24h-ago price from the true IRT 24h % → now) — the same
      *    source as the live USD price — so the 1D chart opens instead of
      *    showing nothing.
@@ -489,6 +490,36 @@ class RealHistoryApi(
         } catch (_: Exception) {
             null
         }
+        // v7.14: tgju's tape is today-only (the `date` query param returns []
+        // for past days — verified 2026-10-07), so a true rolling 24h needs
+        // the app to remember yesterday's ticks. The 36h tick journal merges
+        // every fresh tape into the on-disk journal (dedup by ts, pruned to
+        // 36h) and the 1D series is the journal filtered to the rolling
+        // [now-24h, now] window — never the calendar day. The true-24h %
+        // overlay reads this series' first point, so it becomes a real
+        // rolling 24h % too. Cold start (empty journal, e.g. fresh install)
+        // falls back to the previous today-only assembly until a day of
+        // ticks has accumulated via the refresh/worker passes.
+        val journal = mergeTickJournal(id, ticks, now)
+        val windowStart = now - 86_400_000L
+        val window = journal.filter { (ts, _) -> ts >= windowStart }
+        if (window.size >= 2) {
+            val out = ArrayList<Pair<Long, Double>>(window.size + 2)
+            // Honest left edge: hold the last observed price before the
+            // window flat back to exactly 24h ago (a real price, no invented
+            // movement) so the chart always spans the full window.
+            if (window.first().first > windowStart) {
+                val held = journal.lastOrNull { (ts, _) -> ts < windowStart }?.second
+                    ?: window.first().second
+                if (held.isFinite() && held > 0.0) out.add(windowStart to held)
+            }
+            out.addAll(window)
+            val liveV = live?.takeIf { it.isFinite() && it > 0.0 }
+            if (liveV != null) {
+                out.add(maxOf(now, window.last().first + 1) to liveV)
+            }
+            return out.sortedBy { it.first }
+        }
         // No ticks and no fresh anchor = no real intraday data. USD gets one
         // honest fallback — arzdigital's true 24h endpoints (the same source
         // as the live USD price); everything else returns empty (honest)
@@ -498,6 +529,55 @@ class RealHistoryApi(
             return emptyList()
         }
         return TgjuTodayTicks.assemble1d(lastClose, ticks, live, now)
+    }
+
+    /**
+     * v7.14 rolling-24h tick journal. tgju's today-table-data serves today's
+     * ticks only (the `date` param yields [] for past days — verified
+     * 2026-10-07), so yesterday's ticks must come from the device. Every
+     * fresh tape is merged into the per-asset on-disk journal (dedup by
+     * timestamp, fresh wins), pruned to the last 36h, and the merged journal
+     * is returned sorted ascending. The journal key is separate from the
+     * display-series cache (and versioned for ayar, like v7.12) so no legacy
+     * entry can poison it. Never throws.
+     */
+    private fun mergeTickJournal(
+        id: String,
+        ticks: List<Pair<Long, Double>>,
+        now: Long,
+    ): List<Pair<Long, Double>> {
+        // v7.12: ayar journal key versioned, mirroring intraday:ayar_v2.
+        val key = if (id == "ayar") "intraday:ticks:ayar_v2" else "intraday:ticks:$id"
+        val cutoff = now - 36L * 3_600_000L
+        val futureGrace = now + 300_000L
+        val byTs = LinkedHashMap<Long, Double>()
+        var pruned = false
+        try {
+            disk?.getWithTs(key, 0)?.second?.forEach { (ts, v) ->
+                if (ts >= cutoff && ts <= futureGrace && v.isFinite() && v > 0.0) {
+                    byTs[ts] = v
+                } else {
+                    pruned = true
+                }
+            }
+        } catch (_: Exception) {
+        }
+        var changed = false
+        for ((ts, v) in ticks) {
+            if (ts < cutoff || ts > futureGrace || !v.isFinite() || v <= 0.0) continue
+            if (byTs[ts] != v) {
+                byTs[ts] = v
+                changed = true
+            }
+        }
+        val merged = byTs.entries.map { it.key to it.value }.sortedBy { it.first }
+        if ((changed || pruned) && merged.isNotEmpty()) {
+            try {
+                disk?.put(key, 0, merged)
+            } catch (_: Exception) {
+            }
+        }
+        return merged
     }
 
     /**
