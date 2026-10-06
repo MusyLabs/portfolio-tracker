@@ -5,7 +5,6 @@ import com.pouya.portfolio.core.ui.Assets
 import com.pouya.portfolio.core.ui.MarketRegistry
 import com.pouya.portfolio.core.ui.Quote
 import com.pouya.portfolio.core.ui.Snapshot
-import com.pouya.portfolio.data.remote.ArzdigitalApi
 import com.pouya.portfolio.data.remote.BinanceApi
 import com.pouya.portfolio.data.remote.BrsApi
 import com.pouya.portfolio.data.remote.BrsPrices
@@ -84,7 +83,6 @@ object RealMarketFetcher {
         val yahoo: YahooApi,
         val tgju: TgjuHistoryApi,
         val talagram: TalagramApi,
-        val arz: ArzdigitalApi,
     )
 
     @Volatile
@@ -116,7 +114,6 @@ object RealMarketFetcher {
                 make(YahooApi.BASE_URL, YahooApi::class.java),
                 TgjuHistoryApi.make(client),
                 TalagramApi.make(client),
-                ArzdigitalApi.make(client),
             ).also { cached = it }
         }
     }
@@ -323,12 +320,9 @@ object RealMarketFetcher {
             // tgju USD feed (tracks free-market USD/IRT within ~0.1%).
             // Keyless, reachable worldwide. PRIMARY for usd: overwrites the
             // BrsApi value below when it answers; BrsApi stays as fallback.
-            val arzUsdD = if (wants("usd")) async(lanes) {
-                try {
-                    ArzdigitalApi.parseUsdt(a.arz.fiatsData().string())
-                } catch (_: Exception) {
-                    null
-                }
+            // Direct OkHttp (not Retrofit) - simpler, no converter issues.
+            val arzUsdD = if (wants("usd")) async(Dispatchers.IO) {
+                ArzdigitalFetch.fetchUsdt()
             } else null
             // Ayar / Kahroba: TSETMC live close (Iran-only, best effort).
             // TSETMC returns RIALS; the app's IRT unit is TOMAN - divide by
