@@ -203,8 +203,8 @@ class RealHistoryApi(
             "coin" -> { since -> tgjuDelta(TgjuHistoryApi.SLUG_COIN, since) }
             "eur" -> { since -> tgjuDelta(TgjuHistoryApi.SLUG_EUR, since) }
             "gbp" -> { since -> tgjuDelta(TgjuHistoryApi.SLUG_GBP, since) }
-            "ayar" -> { since -> ayarDelta(since) }
-            "kahroba" -> { since -> talagramDelta(since) }
+            "ayar" -> { since -> talagramDelta(since, TalagramApi.TICKER_AYAR) }
+            "kahroba" -> { since -> talagramDelta(since, TalagramApi.TICKER_KAHROBA) }
             else -> null
         }
 
@@ -290,11 +290,11 @@ class RealHistoryApi(
      * for bars from the cached tip (with a 1-day overlap to absorb late
      * sessions). [TalagramBars.parseCloses] yields (epochMs, close RIAL).
      */
-    private suspend fun talagramDelta(sinceTs: Long): List<Pair<Long, Double>> {
+    private suspend fun talagramDelta(sinceTs: Long, ticker: String = TalagramApi.TICKER_KAHROBA): List<Pair<Long, Double>> {
         val api = talagram ?: return emptyList()
         val raw = try {
             api.bars(
-                ticker = TalagramApi.TICKER_KAHROBA,
+                ticker = ticker,
                 from = (sinceTs - DAY_MS).coerceAtLeast(0L) / 1000L,
                 to = System.currentTimeMillis() / 1000L,
                 countBack = 30,
@@ -400,6 +400,7 @@ class RealHistoryApi(
             YahooApi.symbolFor[id] != null -> yahooIntraday(id)
             id in TGJU_INTRADAY_IDS -> tgjuIntraday1d(id, now)
             id == "kahroba" -> kahrobaIntraday()
+            id == "ayar" -> kahrobaIntraday(TalagramApi.TICKER_AYAR)
             else -> emptyList()
         }
         if (fresh.isNotEmpty()) {
@@ -531,12 +532,12 @@ class RealHistoryApi(
      * fetcher already uses. Freshness-guarded (3 days, covers weekends);
      * never throws.
      */
-    private suspend fun kahrobaIntraday(): List<Pair<Long, Double>> {
+    private suspend fun kahrobaIntraday(ticker: String = TalagramApi.TICKER_KAHROBA): List<Pair<Long, Double>> {
         val api = talagram ?: return emptyList()
         return try {
             val nowSec = System.currentTimeMillis() / 1000L
             val raw = api.bars(
-                ticker = TalagramApi.TICKER_KAHROBA,
+                ticker = ticker,
                 from = nowSec - 10L * 86_400L,
                 to = nowSec,
                 countBack = 5,
@@ -654,10 +655,26 @@ class RealHistoryApi(
      * daily list (Iran-only) is an extra fallback when the merge is empty.
      */
     private suspend fun ayarDaily(days: Int): List<Pair<Long, Double>> {
-        // The two archive pulls bypass getDaily()'s cached() wrapper (they are
-        // internal), so cache them under their own keys — otherwise every
-        // detail/chart open re-downloads two full archives and invites the
-        // tgju rate-limit that blanks ayar.
+        // Talagram is now the primary (tgju gave 7-month-stale price with fresh
+        // timestamp on 2026-10-05). Same pattern as kahrobaDaily.
+        val full = cached("ayar_talagram_full", MAX_DAYS) {
+            val api = talagram ?: return@cached emptyList()
+            val nowSec = System.currentTimeMillis() / 1000L
+            val raw = try {
+                api.bars(
+                    ticker = TalagramApi.TICKER_AYAR,
+                    from = 0L,
+                    to = nowSec,
+                    countBack = 5000,
+                ).string()
+            } catch (_: Exception) {
+                return@cached emptyList()
+            }
+            TalagramBars.parseCloses(raw)
+                .map { (ts, rial) -> ts to rial / TgjuHistory.RIALS_PER_TOMAN }
+        }
+        if (full.isNotEmpty()) return TgjuHistory.recent(full, days)
+        // Fallback: tgju (may be stale) then TSETMC
         val legacy = cached("ayar_legacy", MAX_DAYS) { tgjuDaily(TgjuHistoryApi.SLUG_AYAR_LEGACY, Int.MAX_VALUE) }
         val current = cached("ayar_current", MAX_DAYS) { tgjuDaily(TgjuHistoryApi.SLUG_AYAR, Int.MAX_VALUE) }
         val merged = TgjuHistory.merge(primary = current, fallback = legacy)
