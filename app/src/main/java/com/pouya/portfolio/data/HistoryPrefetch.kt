@@ -83,7 +83,15 @@ object HistoryPrefetch {
             Assets.all.map { asset ->
                 async(lanes) {
                     try {
-                        if (hist.getDailyCached(asset.id, PREFETCH_DAYS).isEmpty()) {
+                        val cached = hist.getDailyCached(asset.id, PREFETCH_DAYS)
+                        // Refresh when empty OR stale: a non-empty cache is
+                        // never revalidated otherwise, so the "last close"
+                        // anchor goes stale and the 24h % is computed against
+                        // a days-old reference (2026-10-06: USD +5.91%).
+                        // refreshDaily is delta-synced, so a fresh cache
+                        // costs one cheap tip check, not a full re-download.
+                        val tipTs = cached.lastOrNull()?.first ?: 0L
+                        if (cached.isEmpty() || System.currentTimeMillis() - tipTs > 20L * 3_600_000L) {
                             hist.refreshDaily(asset.id, PREFETCH_DAYS)
                         }
                     } catch (_: Exception) {
@@ -123,7 +131,9 @@ object HistoryPrefetch {
                 ids.map { id ->
                     async(lanes) {
                         try {
-                            if (hist.getDailyCached(id, days).isEmpty()) {
+                            val cached = hist.getDailyCached(id, days)
+                            val tipTs = cached.lastOrNull()?.first ?: 0L
+                            if (cached.isEmpty() || System.currentTimeMillis() - tipTs > 20L * 3_600_000L) {
                                 hist.refreshDaily(id, days)
                             }
                         } catch (_: Exception) {

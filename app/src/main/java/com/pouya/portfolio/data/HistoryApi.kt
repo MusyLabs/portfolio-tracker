@@ -466,8 +466,9 @@ class RealHistoryApi(
         }
         val api = tgju ?: return emptyList()
         // Last daily close from the LOCAL caches only (never a network read
-        // here — the daily refresh path owns the network).
-        val lastClose = lastCloseLocal(id)
+        // here — the daily refresh path owns the network). Freshness-guarded
+        // inside lastCloseLocal: a stale anchor is worse than none.
+        val lastClose = lastCloseLocal(id)?.second
         val raw = try {
             api.todayTicks(slug = slug).string()
         } catch (_: Exception) {
@@ -479,6 +480,9 @@ class RealHistoryApi(
         } catch (_: Exception) {
             null
         }
+        // No ticks and no fresh anchor = no real intraday data. Return empty
+        // (honest) instead of a single live point that fabricates a series.
+        if (ticks.isEmpty() && lastClose == null) return emptyList()
         return TgjuTodayTicks.assemble1d(lastClose, ticks, live, now)
     }
 
@@ -515,17 +519,22 @@ class RealHistoryApi(
     }
 
     /**
-     * Last known daily close from the LOCAL caches only (never network):
-     * probes the limits the app actually caches (detail/prefetch 30d, 90d,
-     * full 365d) and takes the tip of the longest series found.
+     * Last daily close from the LOCAL caches only (never network), with its
+     * timestamp. Returns null when the cached tip is older than 36h — a
+     * stale "last close" is worse than none: it fabricates a wrong 24h-ago
+     * reference (2026-10-06: USD anchor was 7 days old → +5.91% instead of
+     * the true +0.15%, and a flat 1D chart).
      */
-    private fun lastCloseLocal(id: String): Double? {
+    private fun lastCloseLocal(id: String): Pair<Long, Double>? {
         var best: List<Pair<Long, Double>> = emptyList()
         for (limit in intArrayOf(MAX_DAYS, 90, 30)) {
             val s = localOnly(id, limit)
             if (s.size > best.size) best = s
         }
-        return best.lastOrNull()?.second?.takeIf { it.isFinite() && it > 0.0 }
+        val (ts, v) = best.lastOrNull()?.takeIf { it.second.isFinite() && it.second > 0.0 }
+            ?: return null
+        if (System.currentTimeMillis() - ts > 36L * 3_600_000L) return null
+        return ts to v
     }
 
     private suspend fun getDailyImpl(assetId: String, limit: Int): List<Pair<Long, Double>> =
