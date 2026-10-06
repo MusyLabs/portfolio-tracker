@@ -42,21 +42,21 @@ private data class CoinRef(
  * [com.pouya.portfolio.PortfolioApp].
  *
  * Quote ids always match [Assets.all] (lowercase: btc, eth, usd, gold18, ...).
- * - Gold/USD/EUR/GBP (IRT): BrsApi Gold_Currency FIRST — ONE call per refresh,
+ * - Gold/USD/EUR/GBP (IRT): BrsApi Gold_Currency FIRST - ONE call per refresh,
  *   key embedded (repo is private), cached + exponential backoff and a hard
  *   client-side budget of 150 requests / 5 min (well under BrsApi's limit).
  *   Authoritative for BOTH price and 24h change: the free tgju bulk "dp"
  *   resets to 0 at midnight while BrsApi still reports the live intraday
  *   change (verified 2026-09-13: bulk dp=0 vs Brs usd -0.89 / gold18 -1.11).
- * - Ayar (TSE gold ETF): cdn.tsetmc.com GetClosingPriceInfo — Iran-only,
+ * - Ayar (TSE gold ETF): cdn.tsetmc.com GetClosingPriceInfo - Iran-only,
  *   best-effort in try/catch, tgju history latest overlays a null pct (the
  *   TSETMC close can carry no change). Bulk is the last free resort and
- *   only overlays null/zero pct (see overlayPct) — never a live price.
- * - Kahroba (TSE gold ETF): same TSETMC path as ayar — Iran-only,
+ *   only overlays null/zero pct (see overlayPct) - never a live price.
+ * - Kahroba (TSE gold ETF): same TSETMC path as ayar - Iran-only,
  *   best-effort. Worldwide fallback 1 is tgju newest close
- *   (slug ime_fund_kahroba — profile page confirmed live 2026-09-27),
+ *   (slug ime_fund_kahroba - profile page confirmed live 2026-09-27),
  *   fallback 2 is talagram.org symbol-archives (ticker=kahroba, daily bars
- *   — verified reachable 2026-09-27 where tgju/tsetmc are DNS-sinkholed):
+ *   - verified reachable 2026-09-27 where tgju/tsetmc are DNS-sinkholed):
  *   latest close + change vs the previous close, rial ÷10 → toman.
  * - Oil + US stocks (USD): Yahoo Finance chart via reader proxy.
  *
@@ -66,7 +66,7 @@ private data class CoinRef(
  */
 object RealMarketFetcher {
 
-    /** Embedded BrsApi key — repo is private, do not log. */
+    /** BrsApi key injected at build time (empty in public source). */
     private const val BRS_KEY = ""
 
     private val COINS: Map<String, CoinRef> = mapOf(
@@ -95,7 +95,7 @@ object RealMarketFetcher {
             val moshi = Moshi.Builder().build()
             // Shared app networking stack (v7.6 perf batch): one dispatcher
             // + connection pool across live-market and history fetches.
-            // Custom timeouts via newBuilder() — still the shared pool.
+            // Custom timeouts via newBuilder() - still the shared pool.
             val client = com.pouya.portfolio.core.network.AppHttp.client.newBuilder()
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(15, TimeUnit.SECONDS)
@@ -125,7 +125,7 @@ object RealMarketFetcher {
 
     private const val BRS_MIN_INTERVAL_MS = 1_000L   // one call per refresh cycle max
     private const val BRS_TTL_MS = 5 * 60_000L       // cache payloads for 5 minutes
-    private const val BRS_MAX_CALLS_PER_WINDOW = 150 // half of BrsApi's documented cap — headroom against IP ban
+    private const val BRS_MAX_CALLS_PER_WINDOW = 150 // half of BrsApi's documented cap - headroom against IP ban
     private const val BRS_WINDOW_MS = 5 * 60_000L
 
     private val brsLock = Any()
@@ -190,7 +190,7 @@ object RealMarketFetcher {
      * Overlays 24h change percentages from [overlay] onto [cur] WITHOUT
      * touching live prices: a null/zero/non-finite pct is upgraded to the
      * overlay's pct when that one is a real (non-zero, finite) number;
-     * anything else — including a live price whose pct is already real —
+     * anything else - including a live price whose pct is already real -
      * is left alone. Missing ids in [scope] are inserted whole.
      * Returns true when anything changed (used for mirror-break decisions).
      */
@@ -229,11 +229,11 @@ object RealMarketFetcher {
      * just-fetched live quote (NOT the series tip, so the % is exact even
      * when the series lags the quote by minutes). This replaces the mixed
      * source pcts (TSETMC intraday, tgju daily "dp", Yahoo session change),
-     * which were never true 24h windows. Cache-first series reads —
+     * which were never true 24h windows. Cache-first series reads -
      * [getIntraday24h]'s own TTLs bound staleness; a warm cache (app-start
      * prefetch) makes this land with zero extra network. Assets without a
      * usable series (fewer than 2 positive points, or unknown id) keep
-     * their source pct — better than nothing. Pure except for the history
+     * their source pct - better than nothing. Pure except for the history
      * reads; never throws.
      */
     private suspend fun overlayTrue24hPct(
@@ -273,7 +273,7 @@ object RealMarketFetcher {
 
     /**
      * Full market fetch. When [onlyIds] is given, only those assets (plus the
-     * USD/EUR FX legs every conversion needs) are fetched — a light refresh
+     * USD/EUR FX legs every conversion needs) are fetched - a light refresh
      * for the widget worker. Null (default) = the full existing behavior.
      */
     suspend fun fetch(ctx: Context, onlyIds: Set<String>? = null): Snapshot? {
@@ -297,7 +297,7 @@ object RealMarketFetcher {
         val want: Set<String>? = onlyIds?.let { it + setOf("usd", "eur") }
         fun wants(id: String): Boolean = want == null || id in want
         // --- Phase 1: independent sources fan out in parallel (bounded to 6
-        // lanes — one slow source can't spawn an unbounded burst). BrsApi,
+        // lanes - one slow source can't spawn an unbounded burst). BrsApi,
         // TSETMC ayar/kahroba, crypto and Yahoo quotes touch only their own
         // locals; the conditional fallbacks below (ayar/kahroba tgju +
         // talagram, bulk) read the merged map and run after the fan-in, in
@@ -308,7 +308,7 @@ object RealMarketFetcher {
             val brsD = if (brsKeys.any { wants(it) }) async(lanes) {
                 // BrsApi: ONE call gives usd/eur/gbp + gold18 + emami coin
                 // with LIVE intraday price + 24h change. Authoritative for
-                // both — applied to the map before bulk, whose "dp" resets
+                // both - applied to the map before bulk, whose "dp" resets
                 // to 0 at midnight (verified 2026-09-13: bulk dp=0 vs Brs
                 // usd -0.89 / gold18 -1.11). Cached 5 min + backoff + budget
                 // cap inside brsGoldCurrency, so quota-safe.
@@ -319,7 +319,7 @@ object RealMarketFetcher {
                     null // free-source fallbacks below cover the gap
                 }
             } else null
-            // Arzdigital USDT/IRT — Pouya's call: Tether instead of the flaky
+            // Arzdigital USDT/IRT - Pouya's call: Tether instead of the flaky
             // tgju USD feed (tracks free-market USD/IRT within ~0.1%).
             // Keyless, reachable worldwide. PRIMARY for usd: overwrites the
             // BrsApi value below when it answers; BrsApi stays as fallback.
@@ -331,14 +331,14 @@ object RealMarketFetcher {
                 }
             } else null
             // Ayar / Kahroba: TSETMC live close (Iran-only, best effort).
-            // TSETMC returns RIALS; the app's IRT unit is TOMAN — divide by
+            // TSETMC returns RIALS; the app's IRT unit is TOMAN - divide by
             // 10 exactly like the tgju fallbacks (10x bug fix).
             val tseAyarD = if (wants("ayar")) async(lanes) {
                 try {
                     TseApi.parseClosingPrice(a.tse.closingPriceInfo(TseApi.AYAR_INS_CODE).string())
                         ?.let { (it.first / TgjuHistory.RIALS_PER_TOMAN) to it.second }
                 } catch (_: Exception) {
-                    null // unreachable outside Iran — keep previous cache silently
+                    null // unreachable outside Iran - keep previous cache silently
                 }
             } else null
             val tseKahrobaD = if (wants("kahroba")) async(lanes) {
@@ -373,7 +373,7 @@ object RealMarketFetcher {
                 for ((id, p) in parsed) irt[id] = p
                 if (usdIrt <= 0.0) parsed["usd"]?.let { usdIrt = it.first }
             }
-            // Arzdigital USDT wins for usd when it answers (Pouya's call) —
+            // Arzdigital USDT wins for usd when it answers (Pouya's call) -
             // BrsApi's value above is the fallback.
             arzUsdD?.await()?.let { (price, pct) ->
                 irt["usd"] = price to pct
@@ -387,7 +387,7 @@ object RealMarketFetcher {
 
         // --- Ayar fallback: tgju newest close (rial → toman), works worldwide.
         // Runs when ayar is missing OR its pct is null/zero (TSETMC answers
-        // inside Iran with a live price but a null change) — the live TSETMC
+        // inside Iran with a live price but a null change) - the live TSETMC
         // price is always kept, only the pct is overlaid (see overlayPct).
         if (wants("ayar") && (!irt.containsKey("ayar") || irt["ayar"]?.second?.let { it == 0.0 || !it.isFinite() } != false)) {
             try {
@@ -404,7 +404,7 @@ object RealMarketFetcher {
                     }
                 }
             } catch (_: Exception) {
-                // tgju unreachable too — cache keeps the last value
+                // tgju unreachable too - cache keeps the last value
             }
         }
         // --- Ayar fallback 2: talagram.org daily bars (works worldwide).
@@ -412,7 +412,7 @@ object RealMarketFetcher {
         // latest bar REPLACES the price. 2026-10-05 root cause: tgju's bulk
         // feed carried a FRESH timestamp (2026-10-05 18:20:53) with a
         // 7-month-STALE price (514,215 rials, the 2026-02-25 close) for
-        // ime_fund_ayar — a timestamp-only freshness guard cannot catch a
+        // ime_fund_ayar - a timestamp-only freshness guard cannot catch a
         // poisoned row, so the bulk wholesale-replace was removed and
         // talagram (verified live: 737,297 rials on 2026-10-05) is the
         // worldwide live-price source for ayar, same as kahroba. When TSETMC
@@ -437,15 +437,15 @@ object RealMarketFetcher {
                     irt["ayar"] = toman to last.second
                 }
             } catch (_: Exception) {
-                // talagram unreachable too — tgju daily close above stays
+                // talagram unreachable too - tgju daily close above stays
             }
         }
         // --- Kahroba: TSETMC live close ran in the phase-1 fan-out above ---
 
-        // --- Kahroba fallback 1: talagram.org daily bars (works worldwide —
+        // --- Kahroba fallback 1: talagram.org daily bars (works worldwide -
         // verified reachable 2026-09-27 where tgju/tsetmc are sinkholed).
         // talagram is the FRESHER daily source (same feed the 1M chart uses):
-        // when TSETMC did not answer, its latest bar REPLACES the price — the
+        // when TSETMC did not answer, its latest bar REPLACES the price - the
         // old code only overlaid the pct and kept tgju's previous-day close,
         // leaving the header ~5% behind the chart on trading days (2026-10-03:
         // header 24,308 vs market 25,569). When TSETMC did answer (kahrobaLive)
@@ -478,14 +478,14 @@ object RealMarketFetcher {
                     }
                 }
             } catch (_: Exception) {
-                // talagram unreachable too — tgju daily below is the next layer
+                // talagram unreachable too - tgju daily below is the next layer
             }
         }
 
         // --- Kahroba fallback 2: tgju newest close (rial → toman), works
-        // worldwide — same layer ayar has (SLUG_KAHROBA confirmed via the
+        // worldwide - same layer ayar has (SLUG_KAHROBA confirmed via the
         // tgju.org/profile/ime_fund_kahroba page, 2026-09-27). LAST resort:
-        // only when kahroba is still missing entirely — its daily close lags
+        // only when kahroba is still missing entirely - its daily close lags
         // the market on trading days (see fallback 1 above).
         if (wants("kahroba") && !irt.containsKey("kahroba")) {
             try {
@@ -497,15 +497,15 @@ object RealMarketFetcher {
                     irt["kahroba"] = rial / TgjuHistory.RIALS_PER_TOMAN to last.second
                 }
             } catch (_: Exception) {
-                // tgju unreachable too — cache keeps the last value
+                // tgju unreachable too - cache keeps the last value
             }
         }
-        // --- Bulk snapshot: LAST free resort — ONE call to
+        // --- Bulk snapshot: LAST free resort - ONE call to
         // call{1..4}.tgju.org/ajax.json carries every instrument with no
         // pagination. Fills whatever BrsApi/TSETMC/history missed AND overlays
         // pct where a price is live but its change is null/zero. Its own
         // "dp" resets to 0 at midnight (verified 2026-09-13), so it must
-        // never overwrite a real pct — overlayPct keeps the existing value
+        // never overwrite a real pct - overlayPct keeps the existing value
         // whenever the bulk side is zero. Skipped entirely when every
         // instrument already has a live price + a real change.
         val bulkIds = TgjuBulkApi.slugFor.keys.filter { wants(it) }
@@ -515,7 +515,7 @@ object RealMarketFetcher {
             s == null || s == 0.0 || !s.isFinite()
         }
         if (missing.isNotEmpty() || bulkNeedsPct || usdIrt <= 0.0) {
-            // execute() is blocking — keep it off the caller's thread.
+            // execute() is blocking - keep it off the caller's thread.
             // Shared app client (v7.6); the tgju UA + Referer move onto the
             // request itself so no second client (and second connection pool)
             // is needed for this fallback.
@@ -542,7 +542,7 @@ object RealMarketFetcher {
                         // /current/ime_fund_ayar row carried a FRESH timestamp
                         // with a 7-month-STALE price (514,215 rials from
                         // 2026-02-25), which the 36h timestamp guard could not
-                        // catch — the header showed 51,422 instead of ~73,730.
+                        // catch - the header showed 51,422 instead of ~73,730.
                         // talagram's daily bars (fallback 2 above) are now the
                         // worldwide live-price source for ayar; the bulk feed
                         // still donates its pct via overlayPct below.
@@ -563,7 +563,7 @@ object RealMarketFetcher {
         }
 
         // --- Sticky IRT cache: a transient failure burst (BrsApi + tsetmc +
-        // tgju) must never erase asset prices — reuse last known values.
+        // tgju) must never erase asset prices - reuse last known values.
         run {
             val prefs = ctx.getSharedPreferences("market_irt_cache", Context.MODE_PRIVATE)
             val ed = prefs.edit()
@@ -611,18 +611,18 @@ object RealMarketFetcher {
         }
 
         // --- Oil + US stocks: Yahoo chart meta (fetched in parallel with
-        // phase 1 above — live price + 24h change per asset)
+        // phase 1 above - live price + 24h change per asset)
         for (q in yahooResults) {
             quotes.add(q)
         }
         // --- True 24h % (v7.7): redefine every change24h as
-        // (now / 24h-ago − 1) in native currency — see overlayTrue24hPct.
+        // (now / 24h-ago − 1) in native currency - see overlayTrue24hPct.
         // Runs on the complete quote list (crypto, IRT assets, Yahoo).
         overlayTrue24hPct(quotes, usdIrt)
         if (quotes.isEmpty()) null
         else {
             val snap = Snapshot(quotes, usdIrt, eurToUsd, System.currentTimeMillis())
-            // Scoped refresh: update only the fetched assets' cache entries —
+            // Scoped refresh: update only the fetched assets' cache entries -
             // never wipe the others (a partial snapshot must not erase prices
             // it didn't refresh).
             writeWidgetCache(ctx.applicationContext, snap, removeMissing = want == null)
@@ -712,7 +712,7 @@ object RealMarketFetcher {
                     ed.putString("pct24_" + asset.id, q.change24h.toString())
                     // Per-currency 24h % (v7.4): the widget must show the %
                     // in ITS selected currency. Converting both endpoints
-                    // with today's FX would leave the % unchanged — instead
+                    // with today's FX would leave the % unchanged - instead
                     // each currency's % is derived from the native % and the
                     // 24h move of the FX pairs (exact given the inputs).
                     val perCur = perCurrencyPct(
