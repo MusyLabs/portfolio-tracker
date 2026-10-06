@@ -79,5 +79,18 @@ interface ArzdigitalApi {
                 ?.takeIf { it.isFinite() }
             return price to pct
         }
+
+        /**
+         * Implied 24h-ago USDT/IRT (toman) from the current price and
+         * arzdigital's true IRT 24h %: the honest left endpoint of the USD 1D
+         * series when no tick tape exists. Pure; unit-testable. Null when the
+         * inputs can't form a real anchor.
+         */
+        fun anchor24hAgo(priceToman: Double, pct24h: Double?): Double? {
+            val p = pct24h?.takeIf { it.isFinite() } ?: return null
+            if (!priceToman.isFinite() || priceToman <= 0.0) return null
+            return (priceToman / (1.0 + p / 100.0))
+                .takeIf { it.isFinite() && it > 0.0 }
+        }
     }
 }

@@ -1,5 +1,6 @@
 package com.pouya.portfolio.data
 
+import com.pouya.portfolio.data.remote.ArzdigitalApi
 import com.pouya.portfolio.data.remote.BinanceKlinesApi
 import com.pouya.portfolio.data.remote.CoinGeckoRangeApi
 import com.pouya.portfolio.data.remote.FrankfurterApi
@@ -101,6 +102,8 @@ class RealHistoryApi(
     private val tse: TseApi? = null,
     private val tgju: TgjuHistoryApi? = null,
     private val talagram: TalagramApi? = null,
+    /** Arzdigital client (v7.9): honest 2-point USD 1D fallback when tgju's tape is dead. */
+    private val arz: ArzdigitalApi? = null,
     private val disk: HistoryDiskCache? = null,
     /**
      * Last known live price in the asset's NATIVE unit (v7.6): used as the
@@ -363,7 +366,11 @@ class RealHistoryApi(
      *    today-table-data tick + the live-price anchor, assembled by
      *    [TgjuTodayTicks.assemble1d]. Closed market (empty tape) yields an
      *    honest flat series at the last known price — never a fabricated
-     *    shape.
+     *    shape. USD only (v7.9): when tgju's tape is dead AND the daily
+     *    anchor is stale, the honest 2-point 24h series from arzdigital
+     *    (implied 24h-ago price from the true IRT 24h % → now) — the same
+     *    source as the live USD price — so the 1D chart opens instead of
+     *    showing nothing.
      * Cache-first (v7.6): memory (5-min TTL) → per-asset disk (15-min
      * TTL) → network. The worker's portfolio-cache pass and the chart
      * share the same entries, so a chart open never duplicates a fetch
@@ -480,10 +487,40 @@ class RealHistoryApi(
         } catch (_: Exception) {
             null
         }
-        // No ticks and no fresh anchor = no real intraday data. Return empty
-        // (honest) instead of a single live point that fabricates a series.
-        if (ticks.isEmpty() && lastClose == null) return emptyList()
+        // No ticks and no fresh anchor = no real intraday data. USD gets one
+        // honest fallback — arzdigital's true 24h endpoints (the same source
+        // as the live USD price); everything else returns empty (honest)
+        // instead of a single live point that fabricates a series.
+        if (ticks.isEmpty() && lastClose == null) {
+            if (id == "usd") return usdArzdigitalIntraday(now)
+            return emptyList()
+        }
         return TgjuTodayTicks.assemble1d(lastClose, ticks, live, now)
+    }
+
+    /**
+     * Honest 2-point USD 1D from Arzdigital (v7.9): tgju's today-tick tape is
+     * dead (2026-10-06), so the 1D chart would open to nothing. The fallback
+     * is the true 24h endpoints from the same source that feeds the live USD
+     * price — implied 24h-ago price (from the true IRT 24h %) → now. Same
+     * convention as kahroba's 2-point talagram series: real endpoints, no
+     * fabricated wiggles. Never throws; total failure = empty list.
+     */
+    private suspend fun usdArzdigitalIntraday(now: Long): List<Pair<Long, Double>> {
+        val api = arz ?: return emptyList()
+        return try {
+            val (price, pct) = ArzdigitalApi.parseUsdt(api.fiatsData().string())
+                ?: return emptyList()
+            val anchor = ArzdigitalApi.anchor24hAgo(price, pct) ?: return emptyList()
+            val live = try {
+                livePrice("usd")?.takeIf { it.isFinite() && it > 0.0 }
+            } catch (_: Exception) {
+                null
+            } ?: price
+            listOf((now - 86_400_000L) to anchor, now to live)
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     /**
@@ -799,6 +836,7 @@ class RealHistoryApi(
                 yahoo = make(YahooApi.BASE_URL, YahooApi::class.java),
                 tgju = TgjuHistoryApi.make(client),
                 talagram = TalagramApi.make(client),
+                arz = ArzdigitalApi.make(client),
                 disk = ctx?.let { HistoryDiskCache(it) },
                 // Live-price anchor for real 1D charts (v7.6): the last
                 // snapshot's price in the asset's native unit, read from the
