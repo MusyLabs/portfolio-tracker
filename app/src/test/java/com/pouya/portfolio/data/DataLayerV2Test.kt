@@ -1,5 +1,6 @@
 package com.pouya.portfolio.data
 
+import com.pouya.portfolio.data.remote.ArzdigitalApi
 import com.pouya.portfolio.data.remote.BinanceKlinesApi
 import com.pouya.portfolio.data.remote.BrsApi
 import com.pouya.portfolio.data.remote.BrsPrices
@@ -700,5 +701,30 @@ class TseParsingTest {
         // Within TTL the memory copy short-circuits (unchanged behavior).
         assertEquals(first, api.getDaily("usd", 30))
         assertEquals(1, tgju.requestedSlugs.size)
+    }
+
+    // ---------- ArzdigitalApi.parseUsdt ----------
+
+    @Test
+    fun `parseUsdt extracts USDT toman price and irt 24h pct`() {
+        val js = """var fiats = {"USDT":{"id":812,"slug":"tether","metrics":{"cmc":{"price":0.9997,"price_irt":268414.9277491595,"price_change_percent_24h":0.003,"price_change_percent_irt_24h":-0.2146840945}}},"BTC":{"id":1}};"""
+        val (price, pct) = ArzdigitalApi.parseUsdt(js)!!
+        assertEquals(268414.9277491595, price, 1e-6)
+        assertEquals(-0.2146840945, pct!!, 1e-9)
+    }
+
+    @Test
+    fun `parseUsdt returns null when USDT block is missing or price invalid`() {
+        assertNull(ArzdigitalApi.parseUsdt("var fiats = {};"))
+        assertNull(ArzdigitalApi.parseUsdt("var fiats = {\"USDT\":{\"metrics\":{\"cmc\":{\"price_irt\":0}}}};"))
+        assertNull(ArzdigitalApi.parseUsdt("not js at all"))
+    }
+
+    @Test
+    fun `parseUsdt tolerates missing pct`() {
+        val js = """var fiats = {"USDT":{"metrics":{"cmc":{"price_irt":268000.0}}}};"""
+        val (price, pct) = ArzdigitalApi.parseUsdt(js)!!
+        assertEquals(268000.0, price, 1e-9)
+        assertNull(pct)
     }
 }
