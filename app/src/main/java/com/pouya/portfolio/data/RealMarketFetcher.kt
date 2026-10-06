@@ -5,6 +5,7 @@ import com.pouya.portfolio.core.ui.Assets
 import com.pouya.portfolio.core.ui.MarketRegistry
 import com.pouya.portfolio.core.ui.Quote
 import com.pouya.portfolio.core.ui.Snapshot
+import com.pouya.portfolio.data.remote.ArzdigitalApi
 import com.pouya.portfolio.data.remote.BinanceApi
 import com.pouya.portfolio.data.remote.BrsApi
 import com.pouya.portfolio.data.remote.BrsPrices
@@ -318,6 +319,17 @@ object RealMarketFetcher {
                     null // free-source fallbacks below cover the gap
                 }
             } else null
+            // Arzdigital USDT/IRT — Pouya's call: Tether instead of the flaky
+            // tgju USD feed (tracks free-market USD/IRT within ~0.1%).
+            // Keyless, reachable worldwide. PRIMARY for usd: overwrites the
+            // BrsApi value below when it answers; BrsApi stays as fallback.
+            val arzUsdD = if (wants("usd")) async(lanes) {
+                try {
+                    ArzdigitalApi.parseUsdt(a.arz.fiatsData().string())
+                } catch (_: Exception) {
+                    null
+                }
+            } else null
             // Ayar / Kahroba: TSETMC live close (Iran-only, best effort).
             // TSETMC returns RIALS; the app's IRT unit is TOMAN — divide by
             // 10 exactly like the tgju fallbacks (10x bug fix).
@@ -360,6 +372,12 @@ object RealMarketFetcher {
             brsD?.await()?.let { parsed ->
                 for ((id, p) in parsed) irt[id] = p
                 if (usdIrt <= 0.0) parsed["usd"]?.let { usdIrt = it.first }
+            }
+            // Arzdigital USDT wins for usd when it answers (Pouya's call) —
+            // BrsApi's value above is the fallback.
+            arzUsdD?.await()?.let { (price, pct) ->
+                irt["usd"] = price to pct
+                usdIrt = price
             }
             tseAyarD?.await()?.let { irt["ayar"] = it; ayarLive = true }
             tseKahrobaD?.await()?.let { irt["kahroba"] = it; kahrobaLive = true }
