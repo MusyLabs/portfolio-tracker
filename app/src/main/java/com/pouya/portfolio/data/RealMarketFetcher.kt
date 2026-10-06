@@ -83,6 +83,7 @@ object RealMarketFetcher {
         val yahoo: YahooApi,
         val tgju: TgjuHistoryApi,
         val talagram: TalagramApi,
+        val arz: ArzdigitalApi,
     )
 
     @Volatile
@@ -114,6 +115,7 @@ object RealMarketFetcher {
                 make(YahooApi.BASE_URL, YahooApi::class.java),
                 TgjuHistoryApi.make(client),
                 TalagramApi.make(client),
+                ArzdigitalApi.make(client),
             ).also { cached = it }
         }
     }
