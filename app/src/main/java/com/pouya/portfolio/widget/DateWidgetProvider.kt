@@ -301,7 +301,7 @@ class DateWidgetProvider : AppWidgetProvider() {
             if (large) {
                 views.setImageViewBitmap(
                     R.id.widget_date_large_day,
-                    drawDayNumber(ctx, d.day, 88f, Typeface.SANS_SERIF),
+                    drawDayNumber(context, d.day, 88f, Typeface.SANS_SERIF),
                 )
                 views.setTextViewText(
                     R.id.widget_date_large_month_year,
@@ -312,7 +312,7 @@ class DateWidgetProvider : AppWidgetProvider() {
                 views.setImageViewBitmap(
                     R.id.widget_date_day,
                     drawDayNumber(
-                        ctx, d.day, 20f,
+                        context, d.day, 20f,
                         Typeface.create("sans-serif-medium", Typeface.NORMAL),
                     ),
                 )
