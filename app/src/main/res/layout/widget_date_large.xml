@@ -60,7 +60,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:ellipsize="end"
-            android:fontFamily="sans-serif-light"
+            android:fontFamily="sans-serif"
             android:fontFeatureSettings="tnum"
             android:maxLines="1"
             android:text="15"
