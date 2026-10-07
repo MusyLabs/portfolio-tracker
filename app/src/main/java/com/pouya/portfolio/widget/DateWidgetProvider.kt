@@ -6,6 +6,12 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.Typeface
 import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
@@ -198,6 +204,56 @@ class DateWidgetProvider : AppWidgetProvider() {
                 ""
             }
 
+        /**
+         * Renders the day number as a bitmap with optical digit spacing.
+         *
+         * A TextView lays digits out by advance width, and Roboto's "1"
+         * carries a huge right bearing — so "15" renders gappy and
+         * optically off-center. Here each digit is positioned by its ink
+         * bounds with a fixed gap, and the ink block is centered, which
+         * matches the Samsung Calendar look.
+         */
+        private fun drawDayNumber(
+            context: Context,
+            day: Int,
+            sp: Float,
+            typeface: Typeface,
+        ): Bitmap {
+            val scaledDensity = context.resources.displayMetrics.scaledDensity
+            val textSizePx = sp * scaledDensity
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = textSizePx
+                this.typeface = typeface
+                color = Color.WHITE
+            }
+            val text = day.toString()
+            val gapPx = textSizePx * 0.10f
+            val bounds = Rect()
+            var top = Int.MAX_VALUE
+            var bottom = Int.MIN_VALUE
+            val inkWidths = text.map { ch ->
+                paint.getTextBounds(ch.toString(), 0, 1, bounds)
+                top = minOf(top, bounds.top)
+                bottom = maxOf(bottom, bounds.bottom)
+                bounds.width().toFloat()
+            }
+            val inkH = (bottom - top).toFloat()
+            val totalW = inkWidths.sum() + gapPx * (text.length - 1)
+            val pad = (textSizePx * 0.05f).coerceAtLeast(2f)
+            val w = (totalW + pad * 2).toInt() + 1
+            val h = (inkH + pad * 2).toInt() + 1
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val baseline = pad - top + (h - 2 * pad - inkH) / 2f
+            var x = pad
+            text.forEachIndexed { i, ch ->
+                paint.getTextBounds(ch.toString(), 0, 1, bounds)
+                canvas.drawText(ch.toString(), x - bounds.left, baseline, paint)
+                x += bounds.width() + gapPx
+            }
+            return bmp
+        }
+
         /** Re-render every Date instance. Fire-and-forget on a background thread. */
         fun updateAll(context: Context) {
             val ctx = context.applicationContext
@@ -243,14 +299,23 @@ class DateWidgetProvider : AppWidgetProvider() {
             val d = readDate(context)
             val wd = weekdayName()
             if (large) {
-                views.setTextViewText(R.id.widget_date_large_day, d.day.toString())
+                views.setImageViewBitmap(
+                    R.id.widget_date_large_day,
+                    drawDayNumber(ctx, d.day, 88f, Typeface.SANS_SERIF),
+                )
                 views.setTextViewText(
                     R.id.widget_date_large_month_year,
                     "${JalaliDate.monthName(d.month).uppercase(Locale.US)} ${d.year}",
                 )
                 views.setTextViewText(R.id.widget_date_large_weekday, wd)
             } else {
-                views.setTextViewText(R.id.widget_date_day, d.day.toString())
+                views.setImageViewBitmap(
+                    R.id.widget_date_day,
+                    drawDayNumber(
+                        ctx, d.day, 20f,
+                        Typeface.create("sans-serif-medium", Typeface.NORMAL),
+                    ),
+                )
                 views.setTextViewText(
                     R.id.widget_date_month,
                     JalaliDate.monthName(d.month).uppercase(Locale.US),

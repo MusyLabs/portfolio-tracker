@@ -54,19 +54,15 @@
             android:textDirection="ltr"
             android:textSize="14sp" />
 
-        <TextView
+        <!-- Day number is a bitmap (not a TextView): Roboto's "1" carries a
+             huge right bearing, so a TextView renders "15" gappy and
+             optically off-center. The bitmap positions digits by ink bounds. -->
+        <ImageView
             android:id="@+id/widget_date_large_day"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:ellipsize="end"
-            android:fontFamily="sans-serif"
-            android:fontFeatureSettings="tnum"
-            android:maxLines="1"
-            android:text="15"
-            android:textColor="#FFFFFF"
-            android:textDirection="ltr"
-            android:textSize="88sp" />
+            android:contentDescription="@string/date_widget_day_desc" />
 
     </LinearLayout>
 

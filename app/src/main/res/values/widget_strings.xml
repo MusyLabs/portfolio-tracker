@@ -9,4 +9,5 @@
     <string name="widget_currency_subtitle">Choose the currency for this widget</string>
     <string name="date_widget_label">Date</string>
     <string name="date_widget_desc">Shows today\'s Jalali date from an Iranian time source. Tap to switch between liquid glass and pure black.</string>
+    <string name="date_widget_day_desc">Jalali day of month</string>
 </resources>
