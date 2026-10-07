@@ -13,9 +13,12 @@ import com.pouya.portfolio.R
 import java.util.Locale
 
 /**
- * Samsung-Calendar-style Jalali date widget (v7.19): compact 2x1 pill —
- * gray circle with the Jalali day number, English month name over the
- * English weekday. English/LTR only, like every other surface in the app.
+ * Samsung-Calendar-style Jalali date widget (v7.19+): two sizes like
+ * Samsung Calendar — a compact 2x1 pill (gray circle with the Jalali day
+ * number, English month name over the English weekday) and a large square
+ * (month + year, weekday, one huge thin day number). The layout is picked
+ * from the launcher's actual height, so resizing swaps the design live.
+ * English/LTR only, like every other surface in the app.
  *
  * Date source: a chain tried in order — the Iranian Shamsi API
  * (api.keybit.ir), then the global Tehran wall-clock (timeapi.io, converted
@@ -54,6 +57,16 @@ class DateWidgetProvider : AppWidgetProvider() {
                 pending.finish()
             }
         }.start()
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: android.os.Bundle,
+    ) {
+        // Resize: re-render with the large or small layout for the new size.
+        updateOne(context.applicationContext, appWidgetId)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -202,7 +215,19 @@ class DateWidgetProvider : AppWidgetProvider() {
         }
 
         private fun renderViews(context: Context, appWidgetId: Int): RemoteViews {
-            val views = RemoteViews(context.packageName, R.layout.widget_date)
+            // Two sizes like Samsung Calendar: a tall widget gets the large
+            // square layout, a short one the compact pill.
+            val large = try {
+                AppWidgetManager.getInstance(context)
+                    .getAppWidgetOptions(appWidgetId)
+                    .getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0) >= 100
+            } catch (_: Exception) {
+                false
+            }
+            val views = RemoteViews(
+                context.packageName,
+                if (large) R.layout.widget_date_large else R.layout.widget_date,
+            )
             if (isBlackStyle(context, appWidgetId)) {
                 views.setViewVisibility(R.id.widget_bg, View.GONE)
                 views.setInt(
@@ -216,12 +241,22 @@ class DateWidgetProvider : AppWidgetProvider() {
             }
 
             val d = readDate(context)
-            views.setTextViewText(R.id.widget_date_day, d.day.toString())
-            views.setTextViewText(
-                R.id.widget_date_month,
-                JalaliDate.monthName(d.month).uppercase(Locale.US),
-            )
-            views.setTextViewText(R.id.widget_date_weekday, weekdayName())
+            val wd = weekdayName()
+            if (large) {
+                views.setTextViewText(R.id.widget_date_large_day, d.day.toString())
+                views.setTextViewText(
+                    R.id.widget_date_large_month_year,
+                    "${JalaliDate.monthName(d.month).uppercase(Locale.US)} ${d.year}",
+                )
+                views.setTextViewText(R.id.widget_date_large_weekday, wd)
+            } else {
+                views.setTextViewText(R.id.widget_date_day, d.day.toString())
+                views.setTextViewText(
+                    R.id.widget_date_month,
+                    JalaliDate.monthName(d.month).uppercase(Locale.US),
+                )
+                views.setTextViewText(R.id.widget_date_weekday, wd)
+            }
 
             // Tap the body to toggle glass <-> pure black.
             val toggle = Intent(context, DateWidgetProvider::class.java).apply {

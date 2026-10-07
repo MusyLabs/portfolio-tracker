@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Samsung-Calendar-style Jalali date widget, LARGE size (v7.21): the big
+  square — English month + year, English weekday, one huge thin Jalali day
+  number. English/LTR only. Tap toggles liquid glass <-> pure black.
+  RemoteViews-safe views/attrs only.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_date_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:layoutDirection="ltr">
+
+    <!-- Kept for id compatibility; hidden by WidgetGlass.applyBackground. -->
+    <ImageView
+        android:id="@+id/widget_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/widget_content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_black"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            android:id="@+id/widget_date_large_month_year"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:text="MEHR 1405"
+            android:textAllCaps="true"
+            android:textColor="#FFFFFF"
+            android:textDirection="ltr"
+            android:textSize="17sp" />
+
+        <TextView
+            android:id="@+id/widget_date_large_weekday"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:maxLines="1"
+            android:text="Wednesday"
+            android:textColor="#8E8E93"
+            android:textDirection="ltr"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/widget_date_large_day"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-light"
+            android:fontFeatureSettings="tnum"
+            android:maxLines="1"
+            android:text="15"
+            android:textColor="#FFFFFF"
+            android:textDirection="ltr"
+            android:textSize="88sp" />
+
+    </LinearLayout>
+
+</FrameLayout>
