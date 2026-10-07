@@ -305,7 +305,7 @@ class BalanceWidgetProvider : AppWidgetProvider() {
                     if (sparkVals.size >= 2) {
                         views.setImageViewBitmap(
                             R.id.widget_balance_spark,
-                            WidgetSparkline.draw(sparkVals, 600, 140),
+                            WidgetSparkline.draw(sparkVals, 600, 140, 96f),
                         )
                         views.setViewVisibility(R.id.widget_balance_spark, View.VISIBLE)
                     } else {

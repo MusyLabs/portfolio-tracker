@@ -34,8 +34,13 @@ object WidgetSparkline {
      * Robust normalization: the min/max come from the 5th/95th
      * percentiles, so a single poisoned point can no longer pin the
      * whole line to an edge. A genuinely flat series draws centered.
+     *
+     * @param bottomCornerRadius when > 0, the canvas is clipped to
+     * rounded bottom corners (px, in bitmap space) so a full-bleed
+     * chart follows the card's rounded shape instead of painting
+     * square into the rounded corners.
      */
-    fun draw(values: List<Double>, w: Int, h: Int): Bitmap {
+    fun draw(values: List<Double>, w: Int, h: Int, bottomCornerRadius: Float = 0f): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val finite = values.filter { it.isFinite() }
         if (finite.size < 2) return bmp
@@ -78,6 +83,20 @@ object WidgetSparkline {
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
         val canvas = Canvas(bmp)
+        if (bottomCornerRadius > 0f) {
+            // Rounded bottom corners (card radius ~28dp ≈ 96px on a
+            // 600px-wide bitmap at typical 2x2 widget scale).
+            val r = bottomCornerRadius
+            canvas.clipPath(
+                Path().apply {
+                    addRoundRect(
+                        0f, 0f, w.toFloat(), h.toFloat(),
+                        floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r),
+                        Path.Direction.CW,
+                    )
+                },
+            )
+        }
         // Subtle fill under the line: vertical fade, line color at low alpha.
         val fill = Path(path).apply {
             lineTo(w - padX, h.toFloat())
