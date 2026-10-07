@@ -26,4 +26,29 @@ object WidgetSizes {
             false
         }
     }
+
+    /**
+     * Bottom-corner radius (bitmap px) for a full-bleed chart so it follows
+     * the card's rounded corners instead of painting square into them.
+     *
+     * The card radius is 28dp ([R.dimen.widget_corner_radius]); the chart
+     * bitmap is [bitmapWidth] px wide and fills the widget width, so the
+     * radius in bitmap space scales with the launcher's actual widget size.
+     * A fixed guess (e.g. 96px) over-cuts wide widgets and visibly slices
+     * the line — hence computed per instance here.
+     */
+    fun chartCornerRadiusPx(context: Context, appWidgetId: Int, bitmapWidth: Int): Float {
+        val widthDp = try {
+            val opts = AppWidgetManager.getInstance(context)
+                .getAppWidgetOptions(appWidgetId)
+            opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0)
+                .takeIf { it >= 60 }
+                ?: opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+                    .takeIf { it >= 60 }
+                ?: 180
+        } catch (_: Exception) {
+            180
+        }
+        return 28f * bitmapWidth / widthDp
+    }
 }

@@ -236,7 +236,10 @@ class AssetWidgetProvider : AppWidgetProvider() {
                     if (sparkVals.size >= 2) {
                         views.setImageViewBitmap(
                             R.id.widget_chart,
-                            WidgetSparkline.draw(sparkVals, 600, 200, 96f),
+                            WidgetSparkline.draw(
+                                sparkVals, 600, 200,
+                                WidgetSizes.chartCornerRadiusPx(context, appWidgetId, 600),
+                            ),
                         )
                         views.setViewVisibility(R.id.widget_chart, View.VISIBLE)
                     } else {
