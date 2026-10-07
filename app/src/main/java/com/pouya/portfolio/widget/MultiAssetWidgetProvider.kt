@@ -37,6 +37,10 @@ class MultiAssetWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
+        // Idempotent (KEEP policy): guarantees background refresh is
+        // scheduled even if the app was never opened after install/update.
+        WidgetRefreshWorker.schedule(context.applicationContext)
+        WidgetAssetRefreshWorker.schedule(context.applicationContext)
         for (id in appWidgetIds) updateOne(context, id)
     }
 

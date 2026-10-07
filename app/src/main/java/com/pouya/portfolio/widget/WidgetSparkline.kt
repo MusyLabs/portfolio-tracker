@@ -22,6 +22,13 @@ object WidgetSparkline {
     private const val MAX_AGE_MS = 48L * 3_600_000L
 
     /**
+     * Max plotted points. Dense 24h tick series are bucket-averaged down to
+     * this so the sparkline stays readable at small widget sizes instead of
+     * collapsing into visual noise. Shape is preserved; only density drops.
+     */
+    private const val MAX_POINTS = 48
+
+    /**
      * Thin monochrome sparkline on a transparent bitmap.
      *
      * Robust normalization: the min/max come from the 5th/95th
@@ -49,9 +56,21 @@ object WidgetSparkline {
         val padX = 8f
         val padY = 12f
         val path = Path()
-        finite.forEachIndexed { i, v ->
+        // Downsample for readability: bucket-average dense series to
+        // MAX_POINTS. Normalization above still uses the full series.
+        val points = if (finite.size > MAX_POINTS) {
+            val bucket = finite.size.toDouble() / MAX_POINTS
+            List(MAX_POINTS) { b ->
+                val from = (b * bucket).toInt()
+                val to = ((b + 1) * bucket).toInt().coerceAtMost(finite.size)
+                finite.subList(from, to).average()
+            }
+        } else {
+            finite
+        }
+        points.forEachIndexed { i, v ->
             val c = v.coerceIn(lo, hi)
-            val x = padX + i * (w - 2 * padX) / (finite.size - 1)
+            val x = padX + i * (w - 2 * padX) / (points.size - 1)
             val y = (h - padY - ((c - lo) / (hi - lo)) * (h - 2 * padY)).toFloat()
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
