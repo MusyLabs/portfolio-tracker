@@ -53,8 +53,11 @@ object WidgetSparkline {
             hi = finite.first() + 1.0
             if (!(hi > lo)) { lo = -1.0; hi = 1.0 }
         }
-        val padX = 8f
-        val padY = 12f
+        // Edge-to-edge chart (v7.16): minimal padding so the line nearly
+        // touches the chart area edges. Kept > strokeWidth/2 so the
+        // 3.5px stroke never clips.
+        val padX = 3f
+        val padY = 5f
         val path = Path()
         // Downsample for readability: bucket-average dense series to
         // MAX_POINTS. Normalization above still uses the full series.
