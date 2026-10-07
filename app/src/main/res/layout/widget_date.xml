@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Zen minimal Jalali date widget (v7.5): one huge thin day number, the
-  English month name letterspaced, the year. English/LTR only.
-  Liquid-glass background via WidgetGlass (same as the other widgets).
-  RemoteViews-safe views/attrs only. Tap opens the app.
+  Samsung-Calendar-style Jalali date widget (v7.19): compact horizontal
+  pill — gray circle with the Jalali day number, then the English month
+  name over the English weekday. English/LTR only.
+  Tap toggles liquid glass <-> pure black (kept from the old design).
+  RemoteViews-safe views/attrs only.
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_date_root"
@@ -11,8 +12,7 @@
     android:layout_height="match_parent"
     android:layoutDirection="ltr">
 
-    <!-- Option B glass: blurred-wallpaper bitmap baked by WidgetGlass;
-         hidden when no static wallpaper is available (faux-glass fallback). -->
+    <!-- Kept for id compatibility; hidden by WidgetGlass.applyBackground. -->
     <ImageView
         android:id="@+id/widget_bg"
         android:layout_width="match_parent"
@@ -24,50 +24,62 @@
         android:id="@+id/widget_content"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@drawable/widget_glass_zen"
-        android:gravity="center"
-        android:orientation="vertical"
-        android:padding="12dp">
+        android:background="@drawable/widget_black"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="10dp">
 
         <TextView
             android:id="@+id/widget_date_day"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
+            android:background="@drawable/widget_date_circle"
             android:ellipsize="end"
-            android:fontFamily="sans-serif-light"
+            android:fontFamily="sans-serif-medium"
             android:fontFeatureSettings="tnum"
+            android:gravity="center"
             android:maxLines="1"
-            android:text="7"
+            android:text="15"
             android:textColor="#FFFFFF"
-            android:textSize="52sp" />
+            android:textDirection="ltr"
+            android:textSize="22sp" />
 
-        <TextView
-            android:id="@+id/widget_date_month"
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:ellipsize="end"
-            android:fontFamily="sans-serif"
-            android:letterSpacing="0.3"
-            android:maxLines="1"
-            android:text="MEHR"
-            android:textAllCaps="true"
-            android:textColor="#D9D9DE"
-            android:textSize="13sp" />
+            android:layout_marginStart="14dp"
+            android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/widget_date_year"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:ellipsize="end"
-            android:fontFamily="sans-serif"
-            android:fontFeatureSettings="tnum"
-            android:letterSpacing="0.2"
-            android:maxLines="1"
-            android:text="1405"
-            android:textColor="#8E8E93"
-            android:textSize="12sp" />
+            <TextView
+                android:id="@+id/widget_date_month"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:text="MEHR"
+                android:textAllCaps="true"
+                android:textColor="#FFFFFF"
+                android:textDirection="ltr"
+                android:textSize="17sp" />
+
+            <TextView
+                android:id="@+id/widget_date_weekday"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif"
+                android:maxLines="1"
+                android:text="Wednesday"
+                android:textColor="#8E8E93"
+                android:textDirection="ltr"
+                android:textSize="13sp" />
+
+        </LinearLayout>
 
     </LinearLayout>
 

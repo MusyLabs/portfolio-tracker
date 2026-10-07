@@ -13,9 +13,9 @@ import com.pouya.portfolio.R
 import java.util.Locale
 
 /**
- * Zen minimal Jalali date widget (v7.5): one huge thin day number, the
- * English month name letterspaced, the year. English/LTR only, like every
- * other surface in the app.
+ * Samsung-Calendar-style Jalali date widget (v7.19): compact 2x1 pill —
+ * gray circle with the Jalali day number, English month name over the
+ * English weekday. English/LTR only, like every other surface in the app.
  *
  * Date source: a chain tried in order — the Iranian Shamsi API
  * (api.keybit.ir), then the global Tehran wall-clock (timeapi.io, converted
@@ -173,6 +173,18 @@ class DateWidgetProvider : AppWidgetProvider() {
                 .apply()
         }
 
+        /** English weekday name for today (device clock), e.g. "Wednesday". */
+        private fun weekdayName(): String =
+            try {
+                java.util.Calendar.getInstance().getDisplayName(
+                    java.util.Calendar.DAY_OF_WEEK,
+                    java.util.Calendar.LONG,
+                    Locale.US,
+                ) ?: ""
+            } catch (e: Exception) {
+                ""
+            }
+
         /** Re-render every Date instance. Fire-and-forget on a background thread. */
         fun updateAll(context: Context) {
             val ctx = context.applicationContext
@@ -209,7 +221,7 @@ class DateWidgetProvider : AppWidgetProvider() {
                 R.id.widget_date_month,
                 JalaliDate.monthName(d.month).uppercase(Locale.US),
             )
-            views.setTextViewText(R.id.widget_date_year, d.year.toString())
+            views.setTextViewText(R.id.widget_date_weekday, weekdayName())
 
             // Tap the body to toggle glass <-> pure black.
             val toggle = Intent(context, DateWidgetProvider::class.java).apply {
