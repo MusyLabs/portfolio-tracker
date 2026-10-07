@@ -21,13 +21,25 @@
         android:scaleType="fitXY"
         android:visibility="gone" />
 
+    <!-- v7.18: the 18dp padding lives on the TEXT wrapper only, so the
+         sparkline below is a direct full-width child and bleeds to the
+         card edges (left/right/bottom) with no negative margins needed.
+         (Negative margins alone don't work: ViewGroup clipToPadding
+         clips children to the padding box.) -->
     <LinearLayout
         android:id="@+id/widget_content"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="@drawable/widget_black"
+        android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="18dp">
+        android:paddingStart="18dp"
+        android:paddingTop="18dp"
+        android:paddingEnd="18dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -95,15 +107,14 @@
         android:textDirection="ltr"
         android:textSize="13sp" />
 
+    </LinearLayout>
+
     <ImageView
         android:id="@+id/widget_balance_spark"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
         android:layout_marginTop="6dp"
-        android:layout_marginStart="-16dp"
-        android:layout_marginEnd="-16dp"
-        android:layout_marginBottom="-16dp"
         android:contentDescription="@string/widget_balance_spark_desc"
         android:scaleType="fitXY" />
 

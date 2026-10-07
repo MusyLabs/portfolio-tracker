@@ -21,13 +21,25 @@
         android:scaleType="fitXY"
         android:visibility="gone" />
 
+    <!-- v7.18: the 16dp padding lives on the TEXT wrapper only, so the
+         chart below is a direct full-width child and bleeds to the card
+         edges (left/right/bottom) with no negative margins needed.
+         (Negative margins alone don't work: ViewGroup clipToPadding
+         clips children to the padding box.) -->
     <LinearLayout
         android:id="@+id/widget_content"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="@drawable/widget_black"
-        android:orientation="vertical"
-        android:padding="16dp">
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="16dp"
+            android:paddingTop="16dp"
+            android:paddingEnd="16dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -93,15 +105,14 @@
             android:textDirection="ltr"
             android:textSize="13sp" />
 
+        </LinearLayout>
+
         <ImageView
             android:id="@+id/widget_chart"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
             android:layout_marginTop="2dp"
-            android:layout_marginStart="-16dp"
-            android:layout_marginEnd="-16dp"
-            android:layout_marginBottom="-16dp"
             android:scaleType="fitXY" />
 
     </LinearLayout>
