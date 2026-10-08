@@ -22,8 +22,9 @@ import java.util.Locale
  * Samsung-Calendar-style Jalali date widget (v7.19+): two sizes like
  * Samsung Calendar — a compact 2x1 pill (gray circle with the Jalali day
  * number, English month name over the English weekday) and a large square
- * (month + year, weekday, one huge thin day number). The layout is picked
- * from the launcher's actual height, so resizing swaps the design live.
+ * (v7.26 redesign: letterspaced weekday, one huge Roboto Black day number,
+ * letterspaced month + year). The layout is picked from the launcher's
+ * actual height, so resizing swaps the design live.
  * English/LTR only, like every other surface in the app.
  *
  * Date source: a chain tried in order — the Iranian Shamsi API
@@ -301,7 +302,10 @@ class DateWidgetProvider : AppWidgetProvider() {
             if (large) {
                 views.setImageViewBitmap(
                     R.id.widget_date_large_day,
-                    drawDayNumber(context, d.day, 88f, Typeface.SANS_SERIF),
+                    drawDayNumber(
+                        context, d.day, 96f,
+                        Typeface.create("sans-serif-black", Typeface.NORMAL),
+                    ),
                 )
                 views.setTextViewText(
                     R.id.widget_date_large_month_year,

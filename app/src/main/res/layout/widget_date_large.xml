@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Samsung-Calendar-style Jalali date widget, LARGE size (v7.21): the big
-  square — English month + year, English weekday, one huge thin Jalali day
-  number. English/LTR only. Tap toggles liquid glass <-> pure black.
+  Date widget, LARGE size (v7.26): Pouya-approved minimal redesign —
+  letterspaced weekday on top, one huge Roboto Black day number, then
+  letterspaced month + year at the bottom. Pure black, English/LTR only.
+  Tap toggles liquid glass <-> pure black (kept from the old design).
   RemoteViews-safe views/attrs only.
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -29,40 +30,44 @@
         android:padding="16dp">
 
         <TextView
-            android:id="@+id/widget_date_large_month_year"
+            android:id="@+id/widget_date_large_weekday"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:fontFamily="sans-serif-medium"
+            android:letterSpacing="0.35"
             android:maxLines="1"
-            android:text="MEHR 1405"
+            android:text="THURSDAY"
             android:textAllCaps="true"
             android:textColor="#FFFFFF"
             android:textDirection="ltr"
-            android:textSize="17sp" />
-
-        <TextView
-            android:id="@+id/widget_date_large_weekday"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:ellipsize="end"
-            android:fontFamily="sans-serif"
-            android:maxLines="1"
-            android:text="Wednesday"
-            android:textColor="#8E8E93"
-            android:textDirection="ltr"
-            android:textSize="14sp" />
+            android:textSize="13sp" />
 
         <!-- Day number is a bitmap (not a TextView): Roboto's "1" carries a
              huge right bearing, so a TextView renders "15" gappy and
-             optically off-center. The bitmap positions digits by ink bounds. -->
+             optically off-center. The bitmap positions digits by ink bounds.
+             Rendered in Roboto Black for the v7.26 redesign. -->
         <ImageView
             android:id="@+id/widget_date_large_day"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:contentDescription="@string/date_widget_day_desc" />
+
+        <TextView
+            android:id="@+id/widget_date_large_month_year"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-light"
+            android:letterSpacing="0.35"
+            android:maxLines="1"
+            android:text="MEHR 1405"
+            android:textAllCaps="true"
+            android:textColor="#8E8E93"
+            android:textDirection="ltr"
+            android:textSize="13sp" />
 
     </LinearLayout>
 
