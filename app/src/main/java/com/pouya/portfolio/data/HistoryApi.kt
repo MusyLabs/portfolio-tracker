@@ -402,8 +402,6 @@ class RealHistoryApi(
         val fresh = when {
             id == "btc" || id == "eth" -> cryptoIntraday(id)
             YahooApi.symbolFor[id] != null -> yahooIntraday(id)
-            // USD: arzdigital chart first (real 24h intraday, 24/7), tgju as fallback.
-            id == "usd" -> usdArzdigitalIntraday(now).ifEmpty { tgjuIntraday1d(id, now) }
             id in TGJU_INTRADAY_IDS -> tgjuIntraday1d(id, now)
             id == "kahroba" -> kahrobaIntraday()
             id == "ayar" -> kahrobaIntraday(TalagramApi.TICKER_AYAR)
@@ -494,16 +492,6 @@ class RealHistoryApi(
         } catch (_: Exception) {
             null
         }
-        // USD: live price comes from arzdigital (24/7, same source as the
-        // displayed price). Record it as a tick so the journal accumulates
-        // real data points even when tgju's tape is empty (market closed).
-        // The app refreshes ~every 30min, giving a true intraday series
-        // independent of tgju.
-        val effectiveTicks = if (id == "usd" && live != null && live.isFinite() && live > 0.0) {
-            ticks + (now to live)
-        } else {
-            ticks
-        }
         // v7.14: tgju's tape is today-only (the `date` query param returns []
         // for past days — verified 2026-10-07), so a true rolling 24h needs
         // the app to remember yesterday's ticks. The 36h tick journal merges
@@ -514,7 +502,7 @@ class RealHistoryApi(
         // rolling 24h % too. Cold start (empty journal, e.g. fresh install)
         // falls back to the previous today-only assembly until a day of
         // ticks has accumulated via the refresh/worker passes.
-        val journal = mergeTickJournal(id, effectiveTicks, now)
+        val journal = mergeTickJournal(id, ticks, now)
         val windowStart = now - 86_400_000L
         val window = journal.filter { (ts, _) -> ts >= windowStart }
         if (window.size >= 2) {
@@ -538,11 +526,11 @@ class RealHistoryApi(
         // honest fallback — arzdigital's true 24h endpoints (the same source
         // as the live USD price); everything else returns empty (honest)
         // instead of a single live point that fabricates a series.
-        if (effectiveTicks.isEmpty() && lastClose == null) {
+        if (ticks.isEmpty() && lastClose == null) {
             if (id == "usd") return usdArzdigitalIntraday(now)
             return emptyList()
         }
-        return TgjuTodayTicks.assemble1d(lastClose, effectiveTicks, live, now)
+        return TgjuTodayTicks.assemble1d(lastClose, ticks, live, now)
     }
 
     /**
