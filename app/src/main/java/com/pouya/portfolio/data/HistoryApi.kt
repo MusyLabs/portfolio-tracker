@@ -105,7 +105,6 @@ class RealHistoryApi(
     /** Arzdigital client (v7.9): honest 2-point USD 1D fallback when tgju's tape is dead. */
     private val arz: ArzdigitalApi? = null,
     /** Arzdigital chart history (v7.27): real 24h USDT/IRT intraday for USD 1D. */
-    private val arzChart: ArzdigitalChartApi? = null,
     private val disk: HistoryDiskCache? = null,
     /**
      * Last known live price in the asset's NATIVE unit (v7.6): used as the
@@ -591,26 +590,6 @@ class RealHistoryApi(
      * fabricated wiggles. Never throws; total failure = empty list.
      */
     private suspend fun usdArzdigitalIntraday(now: Long): List<Pair<Long, Double>> {
-        // v7.27: real 24h USDT/IRT intraday from arzdigital's chart API
-        // (reverse-engineered 2026-10-10). 30m intervals → 48 points.
-        val chartApi = arzChart
-        if (chartApi != null) {
-            try {
-                val fromSec = (now - 86_400_000L) / 1000L
-                val toSec = now / 1000L
-                val raw = chartApi.chart(
-                    id = ArzdigitalChartApi.USDT_ID,
-                    fromSec = fromSec,
-                    toSec = toSec,
-                    interval = "30m",
-                ).string()
-                val points = ArzdigitalChartApi.parseChart(raw)
-                if (points.size >= 2) return points
-            } catch (_: Exception) {
-                // Fall through to the 2-point anchor fallback.
-            }
-        }
-        // Fallback: honest 2-point series from the live price + 24h %.
         val api = arz ?: return emptyList()
         return try {
             val (price, pct) = ArzdigitalApi.parseUsdt(api.fiatsData().string())
@@ -957,7 +936,6 @@ class RealHistoryApi(
                 tgju = TgjuHistoryApi.make(client),
                 talagram = TalagramApi.make(client),
                 arz = ArzdigitalApi.make(client),
-                arzChart = ArzdigitalChartApi.make(client),
                 disk = ctx?.let { HistoryDiskCache(it) },
                 // Live-price anchor for real 1D charts (v7.6): the last
                 // snapshot's price in the asset's native unit, read from the
