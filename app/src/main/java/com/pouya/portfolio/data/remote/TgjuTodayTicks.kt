@@ -132,6 +132,17 @@ object TgjuTodayTicks {
         val byTs = LinkedHashMap<Long, Double>()
         val close = lastDailyCloseToman?.takeIf { it.isFinite() && it > 0.0 }
         val live = liveToman?.takeIf { it.isFinite() && it > 0.0 }
+        // No real ticks: never fabricate a diagonal between close and live.
+        // Flat honest line at the live price (or close if no live).
+        if (ticks.isEmpty()) {
+            val flat = live ?: close
+            if (flat != null && flat > 0.0) {
+                val startOfToday = Instant.ofEpochMilli(nowMs).atZone(TEHRAN)
+                    .toLocalDate().atStartOfDay(TEHRAN).toInstant().toEpochMilli()
+                return listOf(startOfToday to flat, maxOf(nowMs, startOfToday + 1) to flat)
+            }
+            return emptyList()
+        }
         if (close != null) {
             // Anchor at the previous close: start of today in Tehran, one ms
             // before any real tick so the anchor never collides with a tick.

@@ -104,6 +104,8 @@ class RealHistoryApi(
     private val talagram: TalagramApi? = null,
     /** Arzdigital client (v7.9): honest 2-point USD 1D fallback when tgju's tape is dead. */
     private val arz: ArzdigitalApi? = null,
+    /** Arzdigital chart history (v7.27): real 24h USDT/IRT intraday for USD 1D. */
+    private val arzChart: ArzdigitalChartApi? = null,
     private val disk: HistoryDiskCache? = null,
     /**
      * Last known live price in the asset's NATIVE unit (v7.6): used as the
@@ -400,6 +402,8 @@ class RealHistoryApi(
         val fresh = when {
             id == "btc" || id == "eth" -> cryptoIntraday(id)
             YahooApi.symbolFor[id] != null -> yahooIntraday(id)
+            // USD: arzdigital chart first (real 24h intraday, 24/7), tgju as fallback.
+            id == "usd" -> usdArzdigitalIntraday(now).ifEmpty { tgjuIntraday1d(id, now) }
             id in TGJU_INTRADAY_IDS -> tgjuIntraday1d(id, now)
             id == "kahroba" -> kahrobaIntraday()
             id == "ayar" -> kahrobaIntraday(TalagramApi.TICKER_AYAR)
@@ -490,6 +494,16 @@ class RealHistoryApi(
         } catch (_: Exception) {
             null
         }
+        // USD: live price comes from arzdigital (24/7, same source as the
+        // displayed price). Record it as a tick so the journal accumulates
+        // real data points even when tgju's tape is empty (market closed).
+        // The app refreshes ~every 30min, giving a true intraday series
+        // independent of tgju.
+        val effectiveTicks = if (id == "usd" && live != null && live.isFinite() && live > 0.0) {
+            ticks + (now to live)
+        } else {
+            ticks
+        }
         // v7.14: tgju's tape is today-only (the `date` query param returns []
         // for past days — verified 2026-10-07), so a true rolling 24h needs
         // the app to remember yesterday's ticks. The 36h tick journal merges
@@ -500,7 +514,7 @@ class RealHistoryApi(
         // rolling 24h % too. Cold start (empty journal, e.g. fresh install)
         // falls back to the previous today-only assembly until a day of
         // ticks has accumulated via the refresh/worker passes.
-        val journal = mergeTickJournal(id, ticks, now)
+        val journal = mergeTickJournal(id, effectiveTicks, now)
         val windowStart = now - 86_400_000L
         val window = journal.filter { (ts, _) -> ts >= windowStart }
         if (window.size >= 2) {
@@ -524,11 +538,11 @@ class RealHistoryApi(
         // honest fallback — arzdigital's true 24h endpoints (the same source
         // as the live USD price); everything else returns empty (honest)
         // instead of a single live point that fabricates a series.
-        if (ticks.isEmpty() && lastClose == null) {
+        if (effectiveTicks.isEmpty() && lastClose == null) {
             if (id == "usd") return usdArzdigitalIntraday(now)
             return emptyList()
         }
-        return TgjuTodayTicks.assemble1d(lastClose, ticks, live, now)
+        return TgjuTodayTicks.assemble1d(lastClose, effectiveTicks, live, now)
     }
 
     /**
@@ -589,6 +603,26 @@ class RealHistoryApi(
      * fabricated wiggles. Never throws; total failure = empty list.
      */
     private suspend fun usdArzdigitalIntraday(now: Long): List<Pair<Long, Double>> {
+        // v7.27: real 24h USDT/IRT intraday from arzdigital's chart API
+        // (reverse-engineered 2026-10-10). 30m intervals → 48 points.
+        val chartApi = arzChart
+        if (chartApi != null) {
+            try {
+                val fromSec = (now - 86_400_000L) / 1000L
+                val toSec = now / 1000L
+                val raw = chartApi.chart(
+                    id = ArzdigitalChartApi.USDT_ID,
+                    fromSec = fromSec,
+                    toSec = toSec,
+                    interval = "30m",
+                ).string()
+                val points = ArzdigitalChartApi.parseChart(raw)
+                if (points.size >= 2) return points
+            } catch (_: Exception) {
+                // Fall through to the 2-point anchor fallback.
+            }
+        }
+        // Fallback: honest 2-point series from the live price + 24h %.
         val api = arz ?: return emptyList()
         return try {
             val (price, pct) = ArzdigitalApi.parseUsdt(api.fiatsData().string())
@@ -935,6 +969,7 @@ class RealHistoryApi(
                 tgju = TgjuHistoryApi.make(client),
                 talagram = TalagramApi.make(client),
                 arz = ArzdigitalApi.make(client),
+                arzChart = ArzdigitalChartApi.make(client),
                 disk = ctx?.let { HistoryDiskCache(it) },
                 // Live-price anchor for real 1D charts (v7.6): the last
                 // snapshot's price in the asset's native unit, read from the
