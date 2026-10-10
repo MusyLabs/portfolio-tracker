@@ -1,6 +1,7 @@
 package com.pouya.portfolio.data
 
 import com.pouya.portfolio.data.remote.ArzdigitalApi
+import com.pouya.portfolio.data.remote.ArzdigitalChart
 import com.pouya.portfolio.data.remote.BinanceKlinesApi
 import com.pouya.portfolio.data.remote.CoinGeckoRangeApi
 import com.pouya.portfolio.data.remote.FrankfurterApi
