@@ -58,6 +58,12 @@ jobs:
             echo "--- $f ---"
             grep -A 10 "<failure\|<error" "$f" | head -40
           done
+      - name: Upload test results on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: app/build/test-results/
       # Baseline Profile: generate on the Gradle Managed Device (aosp-atd
       # emulator), then build release with the profile packed into the APK
       # (~30% faster cold start, ~40% smoother first scroll — skydoves skill).
