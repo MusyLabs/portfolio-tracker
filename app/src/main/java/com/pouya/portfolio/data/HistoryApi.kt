@@ -104,6 +104,7 @@ class RealHistoryApi(
     private val talagram: TalagramApi? = null,
     /** Arzdigital client (v7.9): honest 2-point USD 1D fallback when tgju's tape is dead. */
     private val arz: ArzdigitalApi? = null,
+    private val httpClient: okhttp3.OkHttpClient? = null,
     /** Arzdigital chart history (v7.27): real 24h USDT/IRT intraday for USD 1D. */
     private val disk: HistoryDiskCache? = null,
     /**
@@ -401,6 +402,8 @@ class RealHistoryApi(
         val fresh = when {
             id == "btc" || id == "eth" -> cryptoIntraday(id)
             YahooApi.symbolFor[id] != null -> yahooIntraday(id)
+            // USD: arzdigital chart first (real 24h intraday, 24/7), tgju as fallback.
+            id == "usd" -> usdArzdigitalIntraday(now).ifEmpty { tgjuIntraday1d(id, now) }
             id in TGJU_INTRADAY_IDS -> tgjuIntraday1d(id, now)
             id == "kahroba" -> kahrobaIntraday()
             id == "ayar" -> kahrobaIntraday(TalagramApi.TICKER_AYAR)
@@ -590,6 +593,15 @@ class RealHistoryApi(
      * fabricated wiggles. Never throws; total failure = empty list.
      */
     private suspend fun usdArzdigitalIntraday(now: Long): List<Pair<Long, Double>> {
+        // v7.27: real 24h USDT/IRT intraday from arzdigital's chart API
+        // (reverse-engineered 2026-10-10). 30m intervals → 48 points.
+        // Raw OkHttp (not a Retrofit interface) — see ArzdigitalChart.
+        val client = httpClient
+        if (client != null) {
+            val points = ArzdigitalChart.fetch24h(client, now)
+            if (points.size >= 2) return points
+        }
+        // Fallback: honest 2-point series from the live price + 24h %.
         val api = arz ?: return emptyList()
         return try {
             val (price, pct) = ArzdigitalApi.parseUsdt(api.fiatsData().string())
@@ -936,6 +948,7 @@ class RealHistoryApi(
                 tgju = TgjuHistoryApi.make(client),
                 talagram = TalagramApi.make(client),
                 arz = ArzdigitalApi.make(client),
+                httpClient = client,
                 disk = ctx?.let { HistoryDiskCache(it) },
                 // Live-price anchor for real 1D charts (v7.6): the last
                 // snapshot's price in the asset's native unit, read from the
