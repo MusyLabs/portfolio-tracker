@@ -47,6 +47,17 @@ jobs:
           ls /dev/kvm
       - name: Unit tests
         run: gradle :app:testReleaseUnitTest --stacktrace
+      - name: Print test failures (diagnostic)
+        if: failure()
+        run: |
+          echo "=== Test result XMLs ==="
+          find app/build/test-results -name "*.xml" | head -20
+          echo "=== Failed tests ==="
+          grep -l 'failures="[1-9]' app/build/test-results/testReleaseUnitTest/*.xml 2>/dev/null | head -10
+          for f in $(grep -l 'failures="[1-9]\|errors="[1-9]' app/build/test-results/testReleaseUnitTest/*.xml 2>/dev/null | head -5); do
+            echo "--- $f ---"
+            grep -A 10 "<failure\|<error" "$f" | head -40
+          done
       # Baseline Profile: generate on the Gradle Managed Device (aosp-atd
       # emulator), then build release with the profile packed into the APK
       # (~30% faster cold start, ~40% smoother first scroll — skydoves skill).
