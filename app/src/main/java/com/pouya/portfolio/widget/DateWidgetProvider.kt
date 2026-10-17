@@ -162,8 +162,16 @@ class DateWidgetProvider : AppWidgetProvider() {
         /**
          * The cached API date when fresh; otherwise the local computation.
          * Never blank, never throws.
+         *
+         * Day-boundary guard: the API cache is a *date*, not a timestamp of
+         * "which day this is". A fetch at 8 PM stays "fresh" for 20h, so
+         * without this guard the widget would show yesterday's date all
+         * morning. If the cached date isn't today per the device clock, the
+         * day has rolled over — the local date wins. The API still serves
+         * its purpose: it corrects the local computation at fetch time.
          */
         fun readDate(context: Context): JalaliDate.Date {
+            val today = JalaliDate.today()
             val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val at = p.getLong(KEY_AT, 0L)
             if (at > 0L && System.currentTimeMillis() - at < STALE_MS) {
@@ -171,10 +179,13 @@ class DateWidgetProvider : AppWidgetProvider() {
                 val m = p.getInt(KEY_JM, 0)
                 val d = p.getInt(KEY_JD, 0)
                 if (y in 1300..1500 && m in 1..12 && d in 1..31) {
-                    return JalaliDate.Date(y, m, d)
+                    val cached = JalaliDate.Date(y, m, d)
+                    if (cached == today) return cached
+                    // Cache is from before midnight — day rolled over.
+                    return today
                 }
             }
-            return JalaliDate.today()
+            return today
         }
 
         fun isCacheStale(context: Context): Boolean {
