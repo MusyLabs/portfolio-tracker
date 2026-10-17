@@ -1,5 +1,6 @@
 package com.pouya.portfolio.widget
 
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -12,10 +13,12 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
+import android.os.Build
 import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
 import com.pouya.portfolio.R
+import java.util.Calendar
 import java.util.Locale
 
 /**
@@ -32,17 +35,18 @@ import java.util.Locale
  * locally), then the device clock. The result is cached in
  * SharedPreferences and the provider renders from the cache.
  *
- * Refresh triggers: onUpdate (placement/resize), ACTION_DATE_CHANGED
- * (midnight rollover), ACTION_TIME_SET / ACTION_TIME_CHANGED /
- * ACTION_TIMEZONE_CHANGED. On those events the provider refreshes the
- * date DIRECTLY on its goAsync background thread (tight timeouts) instead
+ * Refresh triggers: an exact midnight alarm (ACTION_MIDNIGHT_TICK, via
+ * AlarmManager.setExactAndAllowWhileIdle when the OS grants
+ * SCHEDULE_EXACT_ALARM, else setAndAllowWhileIdle), plus the system
+ * broadcasts ACTION_DATE_CHANGED / ACTION_TIME_SET / ACTION_TIME_CHANGED /
+ * ACTION_TIMEZONE_CHANGED as backup. On those events the provider refreshes
+ * the date DIRECTLY on its goAsync background thread (tight timeouts) instead
  * of depending on WorkManager — OEM task killers may starve workers, and
- * on 2026-10-01 the worker path silently never delivered, which is why
- * the widget fell back to the (then buggy) local computation. No polling,
- * no timers: the system tells us exactly when the date could have changed,
- * and a 12h worker additionally keeps the cache fresh.
+ * on 2026-10-01 the worker path silently never delivered. A 12h worker
+ * additionally keeps the API cache fresh.
  *
- * Tap the body to toggle between liquid glass and pure black.
+ * The widget is always pure black (the tap-to-toggle-glass feature was
+ * removed per the owner's request).
  */
 class DateWidgetProvider : AppWidgetProvider() {
 
@@ -60,10 +64,19 @@ class DateWidgetProvider : AppWidgetProvider() {
                     mgr.updateAppWidget(id, renderViews(ctx, id))
                 }
                 if (isCacheStale(ctx)) refreshDateBlocking(ctx)
+                scheduleMidnightAlarm(ctx)
             } finally {
                 pending.finish()
             }
         }.start()
+    }
+
+    override fun onEnabled(context: Context) {
+        scheduleMidnightAlarm(context.applicationContext)
+    }
+
+    override fun onDisabled(context: Context) {
+        cancelMidnightAlarm(context.applicationContext)
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -78,6 +91,7 @@ class DateWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
+            ACTION_MIDNIGHT_TICK,
             Intent.ACTION_DATE_CHANGED,
             Intent.ACTION_TIME_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED -> {
@@ -87,24 +101,8 @@ class DateWidgetProvider : AppWidgetProvider() {
                         val ctx = context.applicationContext
                         refreshDateBlocking(ctx)
                         updateAll(ctx)
-                    } finally {
-                        pending.finish()
-                    }
-                }.start()
-                return
-            }
-            ACTION_TOGGLE_STYLE -> {
-                val id = intent.getIntExtra(
-                    AppWidgetManager.EXTRA_APPWIDGET_ID,
-                    AppWidgetManager.INVALID_APPWIDGET_ID,
-                )
-                if (id == AppWidgetManager.INVALID_APPWIDGET_ID) return
-                val pending = goAsync()
-                Thread {
-                    try {
-                        val ctx = context.applicationContext
-                        setBlackStyle(ctx, id, !isBlackStyle(ctx, id))
-                        updateOne(ctx, id)
+                        // Re-arm for the next midnight.
+                        scheduleMidnightAlarm(ctx)
                     } finally {
                         pending.finish()
                     }
@@ -116,20 +114,17 @@ class DateWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
-        val ed = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-        appWidgetIds.forEach { ed.remove(KEY_BLACK_PREFIX + it) }
-        ed.apply()
+        // Nothing per-instance to clean up (the widget is always black now).
     }
 
     companion object {
-        const val ACTION_TOGGLE_STYLE = "com.pouya.portfolio.widget.DATE_TOGGLE_STYLE"
+        const val ACTION_MIDNIGHT_TICK = "com.pouya.portfolio.widget.DATE_MIDNIGHT_TICK"
         const val PREFS = "date_widget_prefs"
         private const val TAG = "DateWidgetProvider"
         private const val KEY_JY = "cached_jy"
         private const val KEY_JM = "cached_jm"
         private const val KEY_JD = "cached_jd"
         private const val KEY_AT = "cached_at"
-        private const val KEY_BLACK_PREFIX = "black_"
 
         /** Re-fetch when the API cache is older than this (worker runs every 12h). */
         private const val STALE_MS = 20 * 60 * 60 * 1000L
@@ -194,14 +189,64 @@ class DateWidgetProvider : AppWidgetProvider() {
             return at == 0L || System.currentTimeMillis() - at >= STALE_MS
         }
 
-        fun isBlackStyle(context: Context, appWidgetId: Int): Boolean =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getBoolean(KEY_BLACK_PREFIX + appWidgetId, false)
+        /**
+         * Schedules an alarm for the next midnight so the widget flips to
+         * the new date at exactly 00:00. Uses the exact API when the OS
+         * grants SCHEDULE_EXACT_ALARM (Android 12+), otherwise the closest
+         * inexact variant — the day-boundary guard in [readDate] covers any
+         * residual drift. Re-armed after every tick and on every update.
+         */
+        fun scheduleMidnightAlarm(context: Context) {
+            try {
+                val ctx = context.applicationContext
+                val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                val nextMidnight = Calendar.getInstance().apply {
+                    add(Calendar.DAY_OF_YEAR, 1)
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 5)
+                    set(Calendar.MILLISECOND, 0)
+                }.timeInMillis
+                val pi = PendingIntent.getBroadcast(
+                    ctx, 0,
+                    Intent(ctx, DateWidgetProvider::class.java).apply {
+                        action = ACTION_MIDNIGHT_TICK
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    am.canScheduleExactAlarms()
+                ) {
+                    am.setExactAndAllowWhileIdle(
+                        AlarmManager.RTC_WAKEUP, nextMidnight, pi,
+                    )
+                    Log.i(TAG, "exact midnight alarm set")
+                } else {
+                    am.setAndAllowWhileIdle(
+                        AlarmManager.RTC_WAKEUP, nextMidnight, pi,
+                    )
+                    Log.i(TAG, "inexact midnight alarm set (exact not permitted)")
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "scheduleMidnightAlarm failed: ${e.message}")
+            }
+        }
 
-        fun setBlackStyle(context: Context, appWidgetId: Int, black: Boolean) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putBoolean(KEY_BLACK_PREFIX + appWidgetId, black)
-                .apply()
+        fun cancelMidnightAlarm(context: Context) {
+            try {
+                val ctx = context.applicationContext
+                val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                val pi = PendingIntent.getBroadcast(
+                    ctx, 0,
+                    Intent(ctx, DateWidgetProvider::class.java).apply {
+                        action = ACTION_MIDNIGHT_TICK
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                am.cancel(pi)
+            } catch (e: Exception) {
+                Log.w(TAG, "cancelMidnightAlarm failed: ${e.message}")
+            }
         }
 
         /** English weekday name for today (device clock), e.g. "Wednesday". */
@@ -296,17 +341,13 @@ class DateWidgetProvider : AppWidgetProvider() {
                 context.packageName,
                 if (large) R.layout.widget_date_large else R.layout.widget_date,
             )
-            if (isBlackStyle(context, appWidgetId)) {
-                views.setViewVisibility(R.id.widget_bg, View.GONE)
-                views.setInt(
-                    R.id.widget_content,
-                    "setBackgroundResource",
-                    R.drawable.widget_black,
-                )
-            } else {
-                // Option B glass: blurred-wallpaper background (or faux fallback).
-                WidgetGlass.applyBackground(context, views, appWidgetId)
-            }
+            // Always pure black (tap-to-toggle was removed per owner request).
+            views.setViewVisibility(R.id.widget_bg, View.GONE)
+            views.setInt(
+                R.id.widget_content,
+                "setBackgroundResource",
+                R.drawable.widget_black,
+            )
 
             val d = readDate(context)
             val wd = weekdayName()
@@ -337,17 +378,6 @@ class DateWidgetProvider : AppWidgetProvider() {
                 )
                 views.setTextViewText(R.id.widget_date_weekday, wd)
             }
-
-            // Tap the body to toggle glass <-> pure black.
-            val toggle = Intent(context, DateWidgetProvider::class.java).apply {
-                action = ACTION_TOGGLE_STYLE
-                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-            }
-            val togglePi = PendingIntent.getBroadcast(
-                context, appWidgetId, toggle,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            views.setOnClickPendingIntent(R.id.widget_date_root, togglePi)
 
             return views
         }

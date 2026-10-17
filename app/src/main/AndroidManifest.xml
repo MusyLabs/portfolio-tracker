@@ -4,6 +4,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Exact midnight tick for the date widget (falls back gracefully if denied). -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <application
         android:name=".PortfolioApp"
@@ -80,6 +82,7 @@
                 <action android:name="android.intent.action.DATE_CHANGED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="com.pouya.portfolio.widget.DATE_MIDNIGHT_TICK" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
