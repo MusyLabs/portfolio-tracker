@@ -67,7 +67,7 @@ private data class CoinRef(
 object RealMarketFetcher {
 
     /** BrsApi key injected at build time (empty in public source). */
-    private const val BRS_KEY = ""
+    private val BRS_KEY: String get() = com.pouya.portfolio.BuildConfig.BRS_API_KEY
 
     private val COINS: Map<String, CoinRef> = mapOf(
         "btc" to CoinRef("BTCUSDT", "XBTUSD", "bitcoin", "btc-bitcoin"),

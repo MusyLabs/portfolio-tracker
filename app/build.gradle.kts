@@ -20,14 +20,21 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+        // Injected from CI secret; empty in public builds (fallback lanes cover it).
+        buildConfigField("String", "BRS_API_KEY", "\"${System.getenv("BRS_API_KEY") ?: ""}\"")
     }
 
+    // Release signing only when the keystore is present (CI decodes it from a
+    // secret). Public clones build with the debug key instead.
+    val releaseKeystore = rootProject.file("keystore/release.keystore")
     signingConfigs {
-        create("release") {
-            storeFile = rootProject.file("keystore/release.keystore")
-            storePassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
-            keyAlias = "portfolio"
-            keyPassword = System.getenv("KEY_PASSWORD") ?: ""
+        if (releaseKeystore.exists()) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
+                keyAlias = "portfolio"
+                keyPassword = System.getenv("KEY_PASSWORD") ?: ""
+            }
         }
     }
 
@@ -43,7 +50,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 
