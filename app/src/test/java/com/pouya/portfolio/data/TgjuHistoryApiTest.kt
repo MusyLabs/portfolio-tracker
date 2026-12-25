@@ -346,6 +346,22 @@ class TgjuHistoryApiTest {
     }
 
     @Test
+    fun `latestRial skips poisoned stale rows`() {
+        // Live tgju ime_fund_ayar shape 2026-12-25: stale 514,215 rows with
+        // fresh dates alternate with real closes.
+        val body = """{"recordsTotal":195,"data":[
+        ["514,215","514,215","514,215","514,215","x","27.85%","2026/12/24","1405/10/03"],
+        ["657,299","657,299","657,399","657,299","x","27.85%","2026/12/21","1405/09/30"],
+        ["670,508","670,508","670,508","670,508","x","30.39%","2026/12/19","1405/09/28"],
+        ["514,215","514,215","514,215","514,215","x","30.4%","2026/12/17","1405/09/26"],
+        ["666,648","666,648","666,648","666,648","x","29.64%","2026/12/14","1405/09/23"]]}
+        """
+        val last = TgjuHistory.latestRial(body)!!
+        assertEquals(657_299.0, last.first, 1e-9)
+        assertEquals((657_299.0 - 670_508.0) / 670_508.0 * 100.0, last.second!!, 1e-9)
+    }
+
+    @Test
     fun `latestRial rejects unusable bodies`() {
         assertNull(TgjuHistory.latestRial("nope"))
         assertNull(TgjuHistory.latestRial("""{"recordsTotal":0,"data":[]}"""))

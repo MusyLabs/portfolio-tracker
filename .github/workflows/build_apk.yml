@@ -9,11 +9,6 @@ jobs:
     permissions:
       contents: read
       actions: write
-    env:
-      BRS_API_KEY: ${{ secrets.BRS_API_KEY }}
-      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-      RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -26,24 +21,18 @@ jobs:
           packages: platform-tools
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.7' }
-      # Release keystore comes from an Actions secret (never committed), so
-      # builds keep the same signing key and install as updates. Without the
-      # secret (public fork), an ephemeral keystore is generated instead.
-      - name: Restore or generate release keystore
+      # Fixed release keystore (keystore/release.keystore) is committed to the repo,
+      # so every build is signed with the same key and installs as an update over
+      # the previous version instead of requiring uninstall/reinstall.
+      - name: Verify or generate release keystore
         run: |
-          mkdir -p keystore
-          if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
-            echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > keystore/release.keystore
-            echo "Release keystore restored from secret"
-          else
-            echo "No keystore secret — generating an ephemeral one"
-            export KEYSTORE_PASSWORD="${KEYSTORE_PASSWORD:-android}"
-            export KEY_PASSWORD="${KEY_PASSWORD:-android}"
-            echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          if [ ! -f keystore/release.keystore ]; then
+            echo "keystore/release.keystore missing — generating a fallback (artifact won't match committed key)"
             keytool -genkeypair -v -keystore keystore/release.keystore -alias portfolio \
               -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass "$KEYSTORE_PASSWORD" -keypass "$KEY_PASSWORD" -dname "CN=MusyLabs"
+              -storepass portfolio2026 -keypass portfolio2026 -dname "CN=Pouya"
+          else
+            echo "Using committed keystore/release.keystore"
           fi
       - name: Free runner disk space (GMD emulator needs ~10 GB)
         run: |
@@ -107,7 +96,7 @@ jobs:
           APKSIGNER=$(find $ANDROID_SDK_ROOT/build-tools -name apksigner | sort -V | tail -n 1)
           $ZIPALIGN -v 4 "$APK" /tmp/aligned.apk
           $APKSIGNER sign --ks keystore/release.keystore --ks-key-alias portfolio \
-            --ks-pass "pass:$KEYSTORE_PASSWORD" --key-pass "pass:$KEY_PASSWORD" \
+            --ks-pass pass:portfolio2026 --key-pass pass:portfolio2026 \
             --out app-release.apk /tmp/aligned.apk
           $APKSIGNER verify --print-certs app-release.apk
       - uses: actions/upload-artifact@v4

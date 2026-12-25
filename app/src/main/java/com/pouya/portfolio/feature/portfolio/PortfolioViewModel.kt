@@ -91,6 +91,7 @@ class PortfolioViewModel(val store: SettingsStore) : ViewModel() {
         }
 
         var totalUsd = 0.0
+        var pricedValueUsd = 0.0
         var totalCostUsd = 0.0
         var anyPricedValue = false
         val holdings = ArrayList<Holding>()
@@ -105,6 +106,7 @@ class PortfolioViewModel(val store: SettingsStore) : ViewModel() {
             val cost = netCostUsd[id]
             val pnlUsd = if (valueUsd != null && id in priced && cost != null) {
                 anyPricedValue = true
+                pricedValueUsd += valueUsd
                 totalCostUsd += cost
                 valueUsd - cost
             } else {
@@ -126,9 +128,12 @@ class PortfolioViewModel(val store: SettingsStore) : ViewModel() {
             h.copy(share = if (v != null && totalBase > 0) v / totalBase else 0.0)
         }.sortedByDescending { it.valueBase ?: -1.0 }
 
-        val pnlBase = if (anyPricedValue) toBase(totalUsd - totalCostUsd) else null
+        // PnL covers ONLY holdings with a recorded cost basis. The old
+        // totalUsd - totalCostUsd counted the full value of cost-less
+        // holdings (gold 18K) as profit: +4,637,367,670 toman "today".
+        val pnlBase = if (anyPricedValue) toBase(pricedValueUsd - totalCostUsd) else null
         val pnlPct = if (anyPricedValue && totalCostUsd != 0.0) {
-            (totalUsd - totalCostUsd) / totalCostUsd * 100.0
+            (pricedValueUsd - totalCostUsd) / totalCostUsd * 100.0
         } else {
             null
         }

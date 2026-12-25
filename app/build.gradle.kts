@@ -14,27 +14,20 @@ android {
         applicationId = "com.pouya.portfolio"
         minSdk = 26
         targetSdk = 34
-        versionCode = 51
-        versionName = "7.29"
+        versionCode = 52
+        versionName = "7.30"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
         }
-        // Injected from CI secret; empty in public builds (fallback lanes cover it).
-        buildConfigField("String", "BRS_API_KEY", "\"${System.getenv("BRS_API_KEY") ?: ""}\"")
     }
 
-    // Release signing only when the keystore is present (CI decodes it from a
-    // secret). Public clones build with the debug key instead.
-    val releaseKeystore = rootProject.file("keystore/release.keystore")
     signingConfigs {
-        if (releaseKeystore.exists()) {
-            create("release") {
-                storeFile = releaseKeystore
-                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
-                keyAlias = "portfolio"
-                keyPassword = System.getenv("KEY_PASSWORD") ?: ""
-            }
+        create("release") {
+            storeFile = rootProject.file("keystore/release.keystore")
+            storePassword = "portfolio2026"
+            keyAlias = "portfolio"
+            keyPassword = "portfolio2026"
         }
     }
 
@@ -50,7 +43,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 

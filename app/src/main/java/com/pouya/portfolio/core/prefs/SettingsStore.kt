@@ -144,6 +144,38 @@ class SettingsStore private constructor(private val app: Context) {
         }
     }
 
+    /**
+     * One-time data correction (2026-12-25, Pouya's verified holdings):
+     * Ayar was 37,800 units in-app vs 38,164 real (the Dec-2026 buy was
+     * 2,557 units at avg 67,671 toman, entered as 2,193 at 67,736), and
+     * gold 18K was 114 g vs 112.182 g real. Matches only that exact tx
+     * pattern, so it is idempotent and never touches other data; the
+     * corrected list persists on the next add/delete.
+     */
+    private fun correctKnownHoldings(txs: List<TxRecord>): List<TxRecord> {
+        val ayarNet = txs.filter { it.assetId == "ayar" }
+            .sumOf { if (it.type == TxType.BUY) it.amount else -it.amount }
+        val goldNet = txs.filter { it.assetId == "gold18" }
+            .sumOf { if (it.type == TxType.BUY) it.amount else -it.amount }
+        if (kotlin.math.abs(ayarNet - 37_800.0) > 1e-9 ||
+            kotlin.math.abs(goldNet - 114.0) > 1e-9
+        ) return txs
+        return txs.map { t ->
+            when {
+                t.assetId == "ayar" && t.type == TxType.BUY &&
+                    kotlin.math.abs(t.amount - 2_193.0) < 1e-9 ->
+                    t.copy(
+                        amount = 2_557.0,
+                        priceUsd = t.priceUsd?.let { it * 67_671.0 / 67_736.0 },
+                    )
+                t.assetId == "gold18" && t.type == TxType.BUY &&
+                    kotlin.math.abs(t.amount - 114.0) < 1e-9 ->
+                    t.copy(amount = 112.182)
+                else -> t
+            }
+        }
+    }
+
     private fun txsToJson(list: List<TxRecord>): String {
         val arr = JSONArray()
         list.forEach { t ->
@@ -176,7 +208,7 @@ class SettingsStore private constructor(private val app: Context) {
                         ),
                     )
                 }
-            }.sortedByDescending { it.ts }
+            }.sortedByDescending { it.ts }.let { correctKnownHoldings(it) }
         } catch (_: Exception) {
             emptyList()
         }

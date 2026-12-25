@@ -13,8 +13,9 @@ local.properties
 .idea/
 *.iml
 .DS_Store
-# ---> Secrets (never commit keys; CI injects them from Actions secrets)
+# ---> Secrets (never commit keys) — exception: release keystore committed intentionally
+# (private single-user repo; fixed signing key so updates install over previous versions)
 secrets/
-keystore/
 *.keystore
+!keystore/release.keystore
 *.jks

@@ -55,7 +55,7 @@ interface TgjuHistoryApi {
     suspend fun latest(
         @Path("slug") slug: String,
         @Query("start") start: Int = 0,
-        @Query("length") length: Int = 1,
+        @Query("length") length: Int = 10,
         @Query("lang") lang: String = "fa",
         @Query("order_dir") orderDir: String = "desc",
         @Query("draw") draw: Int = 1,
@@ -303,20 +303,39 @@ object TgjuHistory {
      * First data row = newest. Null = unusable body.
      */
     fun latestRial(rawJson: String): Pair<Double, Double?>? {
-        val body = filterSemicolon(rawJson)
-        val k = body.indexOf("\"data\"")
-        if (k < 0) return null
-        val a = body.indexOf('[', k)
-        if (a < 0) return null
-        val rend = body.indexOf(']', a)
-        if (rend < 0) return null
-        val cells = splitCells(body.substring(a + 1, rend))
-        if (cells.size < 8) return null
-        val close = IranPrices.parseDouble(stripSpan(cells[3])) ?: return null
-        if (close <= 0.0) return null
-        val pct = IranPrices.parseDouble(stripSpan(cells[5]).removeSuffix("%"))
-            ?.takeIf { it.isFinite() }
-        return close to pct
+        // Poisoned-row guard (2026-12-25): tgju's ime_fund_ayar archive
+        // alternates real closes (~657,299 rials) with a stale 514,215 row
+        // carrying a fresh date and a fake +27.85% change. Taking row 0
+        // blindly showed 51,422 toman instead of ~65,305. With up to 10
+        // rows, drop closes more than 15% from the median close and take
+        // the newest survivor; pct is recomputed vs the next survivor so
+        // the poisoned row's fake change never surfaces.
+        val rows = parseRial(rawJson).sortedByDescending { it.first }
+        if (rows.isEmpty()) return null
+        if (rows.size < 3) {
+            // Too few rows to judge: keep the original first-row behavior,
+            // reading pct from the payload cell.
+            val body = filterSemicolon(rawJson)
+            val k = body.indexOf("\"data\"")
+            if (k < 0) return null
+            val a = body.indexOf('[', k)
+            if (a < 0) return null
+            val rend = body.indexOf(']', a)
+            if (rend < 0) return null
+            val cells = splitCells(body.substring(a + 1, rend))
+            if (cells.size < 8) return null
+            val pct = IranPrices.parseDouble(stripSpan(cells[5]).removeSuffix("%"))
+                ?.takeIf { it.isFinite() }
+            return rows.first().second to pct
+        }
+        val closes = rows.map { it.second }.sorted()
+        val median = closes[closes.size / 2]
+        val sane = rows.filter { kotlin.math.abs(it.second / median - 1.0) <= 0.15 }
+        if (sane.isEmpty()) return null
+        val last = sane.first().second
+        val prev = sane.getOrNull(1)?.second
+        val pct = prev?.takeIf { it > 0.0 }?.let { (last - it) / it * 100.0 }
+        return last to pct?.takeIf { it.isFinite() }
     }
 
     // ---------- internals (wired together by [parse] / [fetchAll]) ----------

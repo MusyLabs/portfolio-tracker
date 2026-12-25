@@ -66,8 +66,8 @@ private data class CoinRef(
  */
 object RealMarketFetcher {
 
-    /** BrsApi key injected at build time (empty in public source). */
-    private val BRS_KEY: String get() = com.pouya.portfolio.BuildConfig.BRS_API_KEY
+    /** Embedded BrsApi key - repo is private, do not log. */
+    private const val BRS_KEY = "BVkJMjd5CM27ReXjsRGW99v5SJF5vLbc"
 
     private val COINS: Map<String, CoinRef> = mapOf(
         "btc" to CoinRef("BTCUSDT", "XBTUSD", "bitcoin", "btc-bitcoin"),
@@ -432,11 +432,13 @@ object RealMarketFetcher {
                     countBack = 10,
                 ).string()
                 val last = TalagramBars.latestChange(raw)
-                // Freshness guard: only replace with a bar from the last 3
-                // days (covers weekends); an older bar means talagram itself
+                // Freshness guard: only replace with a bar from the last 10
+                // days (covers weekends + holiday gaps; 2026-12-25 the
+                // newest bar was 4.4 days old and the 3-day guard let
+                // tgju's poisoned 51,422 row win); an older bar means talagram itself
                 // is stale and tgju's daily close above stays.
                 val barTs = TalagramBars.parseCloses(raw).lastOrNull()?.first ?: 0L
-                val freshEnough = barTs >= System.currentTimeMillis() - 3L * 86_400_000L
+                val freshEnough = barTs >= System.currentTimeMillis() - 10L * 86_400_000L
                 if (last != null && last.first > 0.0 && freshEnough) {
                     val toman = last.first / TgjuHistory.RIALS_PER_TOMAN
                     irt["ayar"] = toman to last.second
@@ -468,12 +470,14 @@ object RealMarketFetcher {
                     countBack = 10,
                 ).string()
                 val last = TalagramBars.latestChange(raw)
-                // Freshness guard: only replace with a bar from the last 3
-                // days (covers weekends); an older bar means talagram itself
+                // Freshness guard: only replace with a bar from the last 10
+                // days (covers weekends + holiday gaps; 2026-12-25 the
+                // newest bar was 4.4 days old and the 3-day guard let
+                // tgju's poisoned 51,422 row win); an older bar means talagram itself
                 // is stale and tgju's daily close below is the better fallback.
                 // (Second parse of a 10-bar payload is negligible here.)
                 val barTs = TalagramBars.parseCloses(raw).lastOrNull()?.first ?: 0L
-                val freshEnough = barTs >= System.currentTimeMillis() - 3L * 86_400_000L
+                val freshEnough = barTs >= System.currentTimeMillis() - 10L * 86_400_000L
                 if (last != null && last.first > 0.0 && freshEnough) {
                     val toman = last.first / TgjuHistory.RIALS_PER_TOMAN
                     if (kahrobaLive) {
